@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import uuid
-from collections import Counter
 
 import pytest
+from fakes import PATCHED, FakeLLM
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 
@@ -13,58 +13,34 @@ from scout import cli, llm_calls
 from scout.graph import build_graph, route_after_answers, route_after_assess
 from scout.nodes.apply_answers import is_vague
 from scout.nodes.ask_user import answers_from
-from scout.nodes.assess import from_rules, rule_findings
-from scout.schemas import ClarifyQuestion, ClarityAssessment, HiringRequest, SearchPlan
+from scout.nodes.assess import rule_findings
+from scout.schemas import ClarifyQuestion, ClarityAssessment, HiringRequest
 
 CLEAR = "Data Analyst, Bangalore"
 VAGUE = "Engineer, Texas"
 
 
-class FakeLLM:
-    """Stands in for llm_calls. Deterministic, and counts every call."""
-
-    def __init__(self) -> None:
-        self.calls: Counter[str] = Counter()
-
-    def parse_request(self, text: str) -> HiringRequest:
-        self.calls["parse_request"] += 1
-        role, _, location = text.partition(",")
-        return HiringRequest(role=role.strip() or None, location=location.strip() or None)
-
-    def assess_clarity(self, request: HiringRequest, findings=None) -> ClarityAssessment:
-        self.calls["assess_clarity"] += 1
-        return from_rules(rule_findings(request))
-
-    def apply_answers(self, request, questions, answers, *, final_round=False):
-        self.calls["apply_answers"] += 1
-        updates, vague = {}, []
-        for number, (question, answer) in enumerate(zip(questions, answers, strict=True), start=1):
-            if answer.strip().lower() in {"", "not sure", "no idea"}:
-                vague.append(number)
-                answer = question.default if final_round else ""
-            if not answer:
-                continue
-            if question.question.startswith("Which kind of"):
-                updates["role"] = answer if " " in answer else f"{answer.title()} Engineer"
-            elif question.question.startswith("All of"):
-                updates["location"] = answer.removeprefix("All of ").strip()
-        return request.model_copy(update=updates), vague
-
-    def make_plan(self, request: HiringRequest) -> SearchPlan:
-        self.calls["make_plan"] += 1
-        return llm_calls.plan_from(request, [request.role or ""], request.location)
-
-
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
     llm = FakeLLM()
-    for name in ("parse_request", "assess_clarity", "apply_answers", "make_plan"):
+    for name in PATCHED:
         monkeypatch.setattr(llm_calls, name, getattr(llm, name))
     return llm
 
 
 def new_config(auto_approve: bool = True) -> dict:
     return {"configurable": {"thread_id": uuid.uuid4().hex, "auto_approve_plan": auto_approve}}
+
+
+def reviewed_plan(graph, config: dict):
+    """The search plan as it stood right after review_plan, i.e. what the user approved.
+
+    The run continues into fetching, where broaden may widen the plan; tests about the
+    review must look at the plan before that.
+    """
+    history = list(graph.get_state_history(config))  # Newest first.
+    after_review = [s for s in history if s.next == ("search_agent",)]
+    return after_review[-1].values["search_plan"]
 
 
 def payload(result: dict) -> dict:
@@ -79,7 +55,7 @@ def test_clear_request_never_interrupts(fake: FakeLLM) -> None:
     result = graph.invoke({"raw_request": CLEAR}, config)
     assert "__interrupt__" not in result
     assert graph.get_state(config).next == ()
-    assert result["search_plan"].country_code == "in"
+    assert reviewed_plan(graph, config).country_code == "in"
     assert result.get("qa_log", []) == []
     assert fake.calls["apply_answers"] == 0
 
@@ -111,7 +87,7 @@ def test_resume_on_same_thread_continues_with_answers(fake: FakeLLM) -> None:
     assert all(qa.round == 1 and not qa.used_default for qa in result["qa_log"])
     assert result["request"].role == "Software Engineer"
     assert result["request"].location == "Austin"
-    assert result["search_plan"].where == "Austin"
+    assert reviewed_plan(graph, config).where == "Austin"
     assert graph.get_state(config).next == ()
 
 
@@ -162,8 +138,8 @@ def test_plan_review_pauses_and_approve_keeps_the_plan(fake: FakeLLM) -> None:
     assert graph.get_state(config).next == ("review_plan",)
     proposed = review["plan"]
 
-    done = graph.invoke(Command(resume={"action": "approve"}), config)
-    assert done["search_plan"].model_dump(mode="json") == proposed
+    graph.invoke(Command(resume={"action": "approve"}), config)
+    assert reviewed_plan(graph, config).model_dump(mode="json") == proposed
 
 
 def test_plan_review_edit_replaces_the_plan(fake: FakeLLM) -> None:
@@ -171,9 +147,9 @@ def test_plan_review_edit_replaces_the_plan(fake: FakeLLM) -> None:
     graph.invoke({"raw_request": CLEAR}, config)
     edit = {"action": "edit", "plan": {"title_variants": ["bi analyst"], "max_days_old": 14}}
     done = graph.invoke(Command(resume=edit), config)
-    assert done["search_plan"].title_variants == ["bi analyst"]
-    assert done["search_plan"].max_days_old == 14
-    assert done["search_plan"].country_code == "in"  # Unedited fields kept.
+    assert reviewed_plan(graph, config).title_variants == ["bi analyst"]
+    assert reviewed_plan(graph, config).max_days_old == 14
+    assert reviewed_plan(graph, config).country_code == "in"  # Unedited fields kept.
     assert any("edited by the user" in a for a in done["assumptions"])
 
 
@@ -181,7 +157,7 @@ def test_invalid_plan_edit_keeps_the_plan_and_records_why(fake: FakeLLM) -> None
     graph, config = build_graph(), new_config(auto_approve=False)
     before = payload(graph.invoke({"raw_request": CLEAR}, config))["plan"]
     done = graph.invoke(Command(resume={"action": "edit", "plan": {"max_days_old": 0}}), config)
-    assert done["search_plan"].model_dump(mode="json") == before
+    assert reviewed_plan(graph, config).model_dump(mode="json") == before
     assert any("edit rejected" in e for e in done["errors"])
 
 
@@ -216,7 +192,7 @@ def test_llm_failures_fall_back_to_rules_and_are_recorded(
     assert any(e.startswith("assess:") for e in state["errors"])
 
     done = graph.invoke(Command(resume={"answers": ["software", "Austin"]}), config)
-    assert done["search_plan"].title_variants == ["software engineer"]
+    assert reviewed_plan(graph, config).title_variants == ["software engineer"]
     assert any(e.startswith("plan:") for e in done["errors"])
 
 

@@ -132,6 +132,16 @@ class PlanDraft(BaseModel):
     )
 
 
+class BroaderTitles(BaseModel):
+    """More general titles for the same role, used when a search finds too few postings."""
+
+    titles: list[str] = Field(
+        min_length=1,
+        max_length=3,
+        description="1-3 broader or more common titles for the same work, lowercase.",
+    )
+
+
 class SearchPlan(BaseModel):
     """The search the agent will run against the jobs API."""
 

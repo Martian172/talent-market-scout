@@ -19,10 +19,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 from scout.config import MissingConfigError, load_env, validate_env
 from scout.graph import build_graph
+from scout.tools.adzuna import AdzunaClient
 
 InputFn = Callable[[str], str]
 
@@ -106,6 +108,69 @@ def _load_scripted(value: str | None) -> list[Any]:
     return list(data) if isinstance(data, list) else [data]
 
 
+def run_until_pause(graph: Any, value: Any, config: dict) -> tuple:
+    """Run (or resume) the graph, printing each step; return pending interrupts, if any."""
+    pending: tuple = ()
+    for chunk in graph.stream(value, config, stream_mode="updates"):
+        for node, update in chunk.items():
+            if node == "__interrupt__":
+                pending = update
+            else:
+                trace(node, update or {})
+    return pending
+
+
+def trace(node: str, update: dict) -> None:
+    """One line per step, so a run shows the tool calls the model chose and the counts."""
+    if node == "search_agent":
+        replies = [m for m in update.get("messages", []) if isinstance(m, AIMessage)]
+        for reply in replies:
+            if reply.tool_calls:
+                calls = ", ".join(
+                    f"search_jobs(title={c['args'].get('title')!r}, page={c['args'].get('page')})"
+                    for c in reply.tool_calls
+                )
+                count = len(reply.tool_calls)
+                print(f"[search_agent] {_model(reply)} chose {count} call(s): {calls}")
+            else:
+                print(f"[search_agent] {_model(reply)} stopped: {_text(reply)[:120]}")
+        if not replies:
+            print("[search_agent] stopped without asking the model (limit or error)")
+    elif node == "tools":
+        for message in update.get("messages", []):
+            print(f"[tools] {_text(message)[:150]}")
+    elif node == "collect":
+        print(
+            f"[collect] kept {len(update.get('postings', []))} relevant this batch "
+            f"(before dedupe); fetched so far {update.get('fetched_count', 0)}; "
+            f"tool calls so far {update.get('api_calls', 0)}"
+        )
+    elif node == "coverage":
+        verdict = "enough" if update.get("coverage_ok") else "too few"
+        print(f"[coverage] {verdict} relevant postings")
+    elif node == "broaden":
+        for change in update.get("assumptions", []):
+            print(f"[broaden] {change}")
+    for error in update.get("errors", []) if isinstance(update, dict) else []:
+        print(f"[{node}] error: {error}")
+
+
+def _model(reply: AIMessage) -> str:
+    """Which model answered, so a silent fallback to Groq is visible in the trace."""
+    meta = reply.response_metadata or {}
+    return str(meta.get("model_name") or meta.get("model") or "model")
+
+
+def _text(message: Any) -> str:
+    """Message text, whether the provider returned a string or a list of parts."""
+    content = getattr(message, "content", "")
+    if isinstance(content, list):
+        content = " ".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+        )
+    return " ".join(str(content).split())
+
+
 def summarise(state: dict, thread_id: str) -> str:
     """The run's outcome as plain text."""
     lines = [f"\n=== Result (thread {thread_id}) ==="]
@@ -130,6 +195,13 @@ def summarise(state: dict, thread_id: str) -> str:
             f"Search plan: titles={plan.title_variants}, where={plan.where!r}, "
             f"country={plan.country_code}, last {plan.max_days_old} days, "
             f"target {plan.target_postings}, need {plan.min_relevant} relevant"
+        )
+    if plan is not None:
+        lines.append(
+            f"Postings: fetched {state.get('fetched_count', 0)}, relevant after dedupe "
+            f"{len(state.get('postings') or [])} (need {plan.min_relevant}); "
+            f"tool calls {state.get('api_calls', 0)}; retries {state.get('fetch_attempt', 0)}; "
+            f"coverage {'ok' if state.get('coverage_ok') else 'thin'}"
         )
     for title, items in (("Assumptions", "assumptions"), ("Errors", "errors")):
         values = state.get(items) or []
@@ -177,7 +249,7 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
 
     load_env()
     try:
-        validate_env()
+        validate_env()  # Fail fast with a clear message before any work starts.
     except MissingConfigError as exc:
         print(f"Setup problem: {exc}")
         return 2
@@ -187,19 +259,34 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
         print(f"--answers must be a JSON list or a JSON file: {exc}")
         return 2
 
+    settings = validate_env()
     graph = build_graph()
     thread_id = uuid.uuid4().hex
-    config = {"configurable": {"thread_id": thread_id, "auto_approve_plan": args.auto_approve}}
     print(f"Request: {args.request}\nThread:  {thread_id}")
 
-    result = graph.invoke({"raw_request": args.request, "user_id": args.user_id}, config)
-    while "__interrupt__" in result:
-        payload = result["__interrupt__"][0].value
-        resume = respond(payload, scripted, input_fn)
-        result = graph.invoke(Command(resume=resume), config)  # Same config, same thread.
+    # One jobs-API client per run: its call counter is this run's budget.
+    with AdzunaClient(
+        settings.adzuna_app_id, settings.adzuna_app_key, max_calls=settings.max_api_calls_per_run
+    ) as client:
+        config = {
+            "configurable": {
+                "thread_id": thread_id,
+                "auto_approve_plan": args.auto_approve,
+                "adzuna_client": client,
+                "max_api_calls": settings.max_api_calls_per_run,
+            }
+        }
+        pending = run_until_pause(
+            graph, {"raw_request": args.request, "user_id": args.user_id}, config
+        )
+        while pending:
+            resume = respond(pending[0].value, scripted, input_fn)
+            pending = run_until_pause(graph, Command(resume=resume), config)  # Same thread.
+        http_calls = client.calls_made
 
     state = graph.get_state(config).values
     print(summarise(state, thread_id))
+    print(f"Jobs API HTTP requests this run: {http_calls} (cache hits are free)")
     if args.out:
         _write_outputs(args.out, state, thread_id)
         print(f"\nSaved run.json and questions.md to {args.out}")

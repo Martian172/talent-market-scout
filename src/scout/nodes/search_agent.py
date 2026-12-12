@@ -1,1 +1,136 @@
-"""Search-agent node: the model decides which search_jobs calls to make."""
+"""search_agent: the model decides which searches to run; code enforces the limits.
+
+The model sees the approved plan and the progress so far, and answers with search_jobs
+tool calls or with a short sentence when it is done. Hard limits are not left to the
+model: the node stops calling it once the call budget is used, the target is reached,
+or the jobs API has said "Stop searching", and it trims any calls beyond the budget.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+
+from scout import llm_calls, prompts
+from scout.config import DEFAULT_MAX_API_CALLS_PER_RUN
+from scout.schemas import SearchPlan
+from scout.state import ScoutState
+from scout.tools.adzuna import STOP_SEARCHING, search_jobs
+
+TOOLS = [search_jobs]
+KICKOFF = "Start the search for this plan."
+
+
+def call_cap(config: RunnableConfig | None) -> int:
+    """The run's tool-call budget, set by the caller (CLI or UI) from the settings."""
+    value = ((config or {}).get("configurable") or {}).get("max_api_calls")
+    return int(value) if value else DEFAULT_MAX_API_CALLS_PER_RUN
+
+
+def last_tool_messages(messages: list[AnyMessage]) -> list[ToolMessage]:
+    """The tool results since the model's last turn (the trailing ToolMessages)."""
+    trailing: list[ToolMessage] = []
+    for message in reversed(messages):
+        if not isinstance(message, ToolMessage):
+            break
+        trailing.append(message)
+    return list(reversed(trailing))
+
+
+def stop_reason(state: ScoutState, cap: int) -> str | None:
+    """Why the search must stop without asking the model, or None to carry on."""
+    plan = state.get("search_plan")
+    if plan is None:
+        return "there is no search plan"
+    if state.get("api_calls", 0) >= cap:
+        return f"the call budget of {cap} is used up"
+    if len(state.get("postings") or []) >= plan.target_postings:
+        return f"the target of {plan.target_postings} postings is reached"
+    if any(STOP_SEARCHING in str(m.content) for m in last_tool_messages(state["messages"])):
+        return "the jobs API said to stop"
+    return None
+
+
+def system_prompt(plan: SearchPlan, state: ScoutState, cap: int) -> str:
+    return prompts.SEARCH_AGENT.format(
+        titles=", ".join(plan.title_variants),
+        where=plan.where or "whole country (leave location empty)",
+        country=plan.country_code,
+        max_days_old=plan.max_days_old,
+        relevant=len(state.get("postings") or []),
+        target=plan.target_postings,
+        needed=max(plan.target_postings - len(state.get("postings") or []), 0),
+        calls_used=state.get("api_calls", 0),
+        calls_cap=cap,
+    )
+
+
+def _fixed_args(args: dict[str, Any], plan: SearchPlan) -> dict[str, Any]:
+    """The model picks the title and page; the place, country and dates are the ones the
+    user approved, so a drifting model cannot search somewhere else."""
+    return {
+        "title": str(args.get("title") or plan.title_variants[0]),
+        "page": int(args.get("page") or 1),
+        "location": plan.where or "",
+        "country_code": plan.country_code,
+        "max_days_old": plan.max_days_old,
+    }
+
+
+def _fallback_calls(plan: SearchPlan, budget: int) -> AIMessage:
+    """If the model is unavailable, search each title variant's first page ourselves."""
+    calls = [
+        {
+            "name": search_jobs.name,
+            "args": _fixed_args({"title": title, "page": 1}, plan),
+            "id": f"fallback-{n}",
+            "type": "tool_call",
+        }
+        for n, title in enumerate(plan.title_variants[:budget], start=1)
+    ]
+    return AIMessage(content="", tool_calls=calls)
+
+
+def search_agent(state: ScoutState, config: RunnableConfig) -> dict:
+    """One agent turn: stop, or ask the model for its next tool calls."""
+    cap = call_cap(config)
+    messages = state.get("messages") or []
+    reason = stop_reason({**state, "messages": messages}, cap)
+    if reason is not None:
+        errors = []
+        if "budget" in reason:  # Broadening cannot help without calls left.
+            errors.append(f"search_agent: {reason}; {STOP_SEARCHING}.")
+        return {"errors": errors}
+
+    plan: SearchPlan = state["search_plan"]
+    budget = cap - state.get("api_calls", 0)
+    new: list[AnyMessage] = [] if messages else [HumanMessage(KICKOFF)]
+    errors: list[str] = []
+    try:
+        reply = llm_calls.search_step(system_prompt(plan, state, cap), [*messages, *new], TOOLS)
+    except Exception as exc:
+        if any(isinstance(m, ToolMessage) for m in messages):
+            # Searches already ran this round; stop rather than guess.
+            return {"errors": [f"search_agent: the model failed ({type(exc).__name__})."]}
+        errors.append(
+            f"search_agent: the model failed ({type(exc).__name__}); searched each "
+            "title variant's first page instead."
+        )
+        return {"messages": [*new, _fallback_calls(plan, budget)], "errors": errors}
+
+    if reply.tool_calls:
+        calls = [
+            {**call, "args": _fixed_args(call.get("args") or {}, plan)}
+            for call in reply.tool_calls
+            if call.get("name") == search_jobs.name
+        ]
+        if len(calls) > budget:
+            errors.append(
+                f"search_agent: the model asked for {len(calls)} searches but only "
+                f"{budget} calls were left; ran {budget}. {STOP_SEARCHING}."
+            )
+            calls = calls[:budget]
+        reply = reply.model_copy(update={"tool_calls": calls})
+    return {"messages": [*new, reply], "errors": errors}

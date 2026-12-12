@@ -39,6 +39,9 @@ from scout.schemas import Posting
 # The one endpoint this project uses. Country and page sit in the path.
 SEARCH_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
 MAX_RESULTS_PER_PAGE = 50  # Adzuna's upper limit per page.
+# Marks a tool error that no retry or broader search can fix (bad key, call cap used up,
+# unsupported country). The agent and the coverage check both look for it.
+STOP_SEARCHING = "Stop searching"
 CACHE_TTL_S = 24 * 60 * 60  # Postings change daily; a day-old copy is fine for development.
 DEFAULT_CACHE_DIR = Path(".cache") / "adzuna"
 
@@ -516,15 +519,21 @@ class AdzunaClient:
             raise AdzunaHTTPError(f"Adzuna returned unexpected JSON ({where}).")
         return self._scrub(data)
 
-    def _scrub(self, data: dict) -> dict:
+    def _scrub(self, data: Any) -> Any:
         """Remove our credentials from a response before anything else sees it.
 
         Adzuna echoes the app_id back inside each result's redirect_url, so without this
         the id would reach the cache, every Posting.url, fixtures and saved briefs.
+        Only text values are changed, never field names: a text-wide replace could turn
+        the "id" field itself into "***" if a credential were short or unlucky.
         """
-        text = json.dumps(data, ensure_ascii=False)
-        clean = self.redact(text)
-        return data if clean == text else json.loads(clean)
+        if isinstance(data, dict):
+            return {key: self._scrub(value) for key, value in data.items()}
+        if isinstance(data, list):
+            return [self._scrub(value) for value in data]
+        if isinstance(data, str):
+            return self.redact(data)
+        return data
 
     # Disk cache ------------------------------------------------------------------------
 
@@ -646,11 +655,11 @@ def search_jobs(
             page=page,
         )
     except AuthError as exc:
-        return f"ERROR: {exc} Stop searching.", []
+        return f"ERROR: {exc} {STOP_SEARCHING}.", []
     except CallCapReached as exc:
-        return f"ERROR: {exc} Stop searching and use the postings already found.", []
+        return f"ERROR: {exc} {STOP_SEARCHING} and use the postings already found.", []
     except UnsupportedCountry as exc:
-        return f"ERROR: {exc} Stop searching.", []
+        return f"ERROR: {exc} {STOP_SEARCHING}.", []
     except AdzunaError as exc:
         return f"ERROR: {exc} You may retry once or try a different title.", []
     except Exception as exc:  # The tool never raises; the graph records the error instead.

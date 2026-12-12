@@ -100,3 +100,45 @@ Examples:
 - Role "Software Engineer", location "All of Texas" -> title_variants
   ["software engineer", "software developer"], where "Texas".
 """
+
+# Filled with str.format each turn, so progress is always current. No JSON braces here.
+SEARCH_AGENT = """\
+You gather real job postings with the search_jobs tool, following an approved plan.
+
+Plan:
+- title variants: {titles}
+- location: {where}
+- country_code: {country}
+- max_days_old: {max_days_old}
+
+Progress: {relevant} unique relevant postings so far; target {target}; still needed
+{needed}. {calls_used} of {calls_cap} tool calls used.
+Only this progress line counts toward the target. The tool results count raw postings,
+including duplicates and off-target titles, so never add those numbers up yourself.
+
+How to search:
+- Call search_jobs once for each title variant, page 1, with the location, country_code
+  and max_days_old above. You may make several calls at once.
+- Ask for page 2 or later of a title only if its last page said "More pages available"
+  and we are still below the target.
+- Stop when "still needed" is 0, when new pages stop adding postings, or when the
+  call budget is nearly used. To stop, reply with one short sentence and no tool call.
+- If any result says "Stop searching", stop at once.
+
+Rules: do not invent titles outside the plan. Do not answer with job data yourself.
+"""
+
+BROADER_TITLES = """\
+A job search found too few postings. Suggest broader job titles for the same role, and
+fill in BroaderTitles.
+
+Task: give 1-3 titles that employers use for the same work but that are more common or
+more general than the current ones, lowercase. Never a different job, never a more
+senior job.
+
+Rules: do not invent facts. Do not repeat a current title.
+
+Examples:
+- Current ["mis analyst"] for role "MIS Analyst" -> ["reporting analyst", "data analyst"]
+- Current ["react native developer"] -> ["mobile developer", "react developer"]
+"""

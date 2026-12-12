@@ -418,6 +418,17 @@ def test_credentials_echoed_by_adzuna_are_scrubbed(
         assert APP_ID not in text and APP_KEY not in text
 
 
+def test_scrubbing_never_touches_field_names(
+    tmp_path: Path, api: respx.MockRouter, sample: dict
+) -> None:
+    """A credential that happens to equal a field name ("id") must not rename the field."""
+    api.get(f"{BASE}/in/search/1").respond(200, json=sample)
+    with AdzunaClient("id", "key", cache_dir=tmp_path, sleep=lambda _: None) as short:
+        result = short.search("in", "data analyst")
+    assert result.skipped == 1  # Only the posting with the bad date, as without scrubbing.
+    assert [p.id for p in result.postings] == ["4400000001", "4400000002", "4400000003"]
+
+
 def test_failed_requests_are_not_cached(client: AdzunaClient, api: respx.MockRouter) -> None:
     api.get(f"{BASE}/in/search/1").respond(503)
     with pytest.raises(AdzunaHTTPError):

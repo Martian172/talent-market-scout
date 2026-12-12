@@ -8,14 +8,17 @@ and records the error.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
+from langchain_core.tools import BaseTool
 
 from scout import prompts
 from scout.config import MAX_DAYS_OLD, MIN_RELEVANT_POSTINGS, TARGET_POSTINGS
-from scout.llm import structured_for
+from scout.llm import structured_for, tool_model
 from scout.schemas import (
     AppliedAnswers,
+    BroaderTitles,
     ClarifyQuestion,
     ClarityAssessment,
     HiringRequest,
@@ -94,3 +97,24 @@ def plan_from(request: HiringRequest, titles: list[str], where: str | None) -> S
         seniority=request.seniority,
         broaden_level=0,
     )
+
+
+def search_step(
+    system_prompt: str, messages: Sequence[AnyMessage], tools: Sequence[BaseTool]
+) -> AIMessage:
+    """One turn of the search agent: the model reads the plan and progress and either
+    asks for tool calls or stops. The model, not our code, decides which calls to make."""
+    reply = tool_model(tools).invoke([SystemMessage(system_prompt), *messages])
+    if not isinstance(reply, AIMessage):
+        raise TypeError(f"expected an AIMessage, got {type(reply).__name__}")
+    return reply
+
+
+def broader_titles(request: HiringRequest, current: list[str]) -> list[str]:
+    """1-3 more general titles for the same role, for the first broadening retry."""
+    messages = [
+        SystemMessage(prompts.BROADER_TITLES),
+        HumanMessage(f"Role: {request.role!r}\nCurrent titles: {json.dumps(current)}"),
+    ]
+    result: BroaderTitles = structured_for(BroaderTitles).invoke(messages)
+    return result.titles

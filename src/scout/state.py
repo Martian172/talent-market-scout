@@ -95,9 +95,12 @@ class ScoutState(TypedDict, total=False):
     # 0 for the first search; 1 and 2 are the broadening retries, never more.
     # Written by: broaden. Read by route_after_coverage.
     fetch_attempt: int
-    # Jobs API calls used this run, checked against MAX_API_CALLS_PER_RUN.
-    # Written by: collect.
+    # search_jobs tool calls made this run (each fetches at most one page), checked
+    # against MAX_API_CALLS_PER_RUN. Written by: collect.
     api_calls: int
+    # Raw postings the tool returned, before the relevance filter and dedupe; the run
+    # notes report it next to the relevant count. Written by: collect.
+    fetched_count: int
     # API and LLM failures, appended by any node, shown in the run notes.
     errors: Annotated[list[str], operator.add]
     # Result of the "enough postings?" check. Written by: coverage.
