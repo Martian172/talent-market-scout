@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections import Counter
 from collections.abc import Iterator
 
@@ -9,8 +10,15 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from scout import llm_calls
+from scout.analysis.skills import keyword_skills
 from scout.nodes.assess import from_rules, rule_findings
-from scout.schemas import ClarityAssessment, HiringRequest, SearchPlan
+from scout.schemas import (
+    BatchAnalysis,
+    ClarityAssessment,
+    HiringRequest,
+    PostingAnalysis,
+    SearchPlan,
+)
 
 STOP = AIMessage(content="I have enough postings.")
 
@@ -20,6 +28,10 @@ class FakeLLM:
 
     def __init__(self) -> None:
         self.calls: Counter[str] = Counter()
+        self.batch_sizes: list[int] = []  # One entry per analyse_batch call.
+        self._lock = threading.Lock()  # Batches run in parallel threads.
+        self._active = 0
+        self.max_parallel = 0  # Most analyse_batch calls seen running at once.
 
     def parse_request(self, text: str) -> HiringRequest:
         self.calls["parse_request"] += 1
@@ -58,6 +70,29 @@ class FakeLLM:
         self.calls["broader_titles"] += 1
         return [f"{current[0]} associate"] if current else []
 
+    def analyse_batch(self, role: str, items: list[dict]) -> BatchAnalysis:
+        """Every posting relevant, skills found by keyword, so results are predictable."""
+        with self._lock:
+            self.calls["analyse_batch"] += 1
+            self.batch_sizes.append(len(items))
+            self._active += 1
+            self.max_parallel = max(self.max_parallel, self._active)
+        try:
+            threading.Event().wait(0.01)  # Long enough for parallel batches to overlap.
+            return BatchAnalysis(
+                results=[
+                    PostingAnalysis(
+                        posting_id=item["id"],
+                        skills=keyword_skills(f"{item['title']} {item['description']}"),
+                        relevant=True,
+                    )
+                    for item in items
+                ]
+            )
+        finally:
+            with self._lock:
+                self._active -= 1
+
 
 PATCHED = (
     "parse_request",
@@ -66,6 +101,7 @@ PATCHED = (
     "make_plan",
     "search_step",
     "broader_titles",
+    "analyse_batch",
 )
 
 

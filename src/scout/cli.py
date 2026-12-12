@@ -22,8 +22,9 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
-from scout.config import MissingConfigError, load_env, validate_env
+from scout.config import MissingConfigError, Settings, load_env, validate_env
 from scout.graph import build_graph
+from scout.schemas import MarketStats
 from scout.tools.adzuna import AdzunaClient
 
 InputFn = Callable[[str], str]
@@ -148,6 +149,20 @@ def trace(node: str, update: dict) -> None:
     elif node == "coverage":
         verdict = "enough" if update.get("coverage_ok") else "too few"
         print(f"[coverage] {verdict} relevant postings")
+    elif node == "analyse_batch":
+        for batch in update.get("batch_results", []):
+            kept = sum(1 for r in batch.results if r.relevant)
+            with_skills = sum(1 for r in batch.results if r.skills)
+            print(
+                f"[analyse_batch] read {len(batch.results)} postings: {kept} judged relevant, "
+                f"{with_skills} with skills named"
+            )
+    elif node == "aggregate":
+        stats = update.get("stats")
+        if stats is not None:
+            print(f"[aggregate] {stats.relevant_postings} relevant postings analysed")
+        for note in update.get("assumptions", []):
+            print(f"[aggregate] {note}")
     elif node == "broaden":
         for change in update.get("assumptions", []):
             print(f"[broaden] {change}")
@@ -169,6 +184,33 @@ def _text(message: Any) -> str:
             part.get("text", "") if isinstance(part, dict) else str(part) for part in content
         )
     return " ".join(str(content).split())
+
+
+def market_lines(stats: MarketStats) -> list[str]:
+    """The computed market numbers, each with how many postings stand behind it."""
+    n = stats.relevant_postings
+    lines = [
+        f"Demand: {n} relevant postings from {stats.distinct_employers} employers; "
+        f"posted in last 7 days {stats.share_last_7_days:.0%}, 14 days "
+        f"{stats.share_last_14_days:.0%}, 30 days {stats.share_last_30_days:.0%}, "
+        f"older {stats.share_older_than_30_days:.0%}"
+    ]
+    if stats.top_employers:
+        top = ", ".join(f"{e.name} ({e.count})" for e in stats.top_employers)
+        lines.append(f"Top employers: {top}")
+    pay = stats.salary
+    if pay is None:
+        lines.append("Pay: no usable disclosed salaries")
+    else:
+        lines.append(
+            f"Pay ({pay.currency}, annual): median {pay.median:,.0f}; middle 50% "
+            f"{pay.p25:,.0f} to {pay.p75:,.0f}; from {len(pay.posting_ids)} salaries; "
+            f"{pay.disclosure_share:.0%} of postings disclose pay"
+        )
+    if stats.skills:
+        top_skills = ", ".join(f"{s.skill} {s.share:.0%} ({s.count})" for s in stats.skills[:8])
+        lines.append(f"Top skills (share of {n} postings): {top_skills}")
+    return lines
 
 
 def summarise(state: dict, thread_id: str) -> str:
@@ -203,6 +245,9 @@ def summarise(state: dict, thread_id: str) -> str:
             f"tool calls {state.get('api_calls', 0)}; retries {state.get('fetch_attempt', 0)}; "
             f"coverage {'ok' if state.get('coverage_ok') else 'thin'}"
         )
+    stats = state.get("stats")
+    if stats is not None:
+        lines += market_lines(stats)
     for title, items in (("Assumptions", "assumptions"), ("Errors", "errors")):
         values = state.get(items) or []
         lines.append(f"{title}:" + ("" if values else " none"))
@@ -223,6 +268,7 @@ def _write_outputs(out: Path, state: dict, thread_id: str) -> None:
         "request": dump(state.get("request")),
         "qa_log": [dump(qa) for qa in state.get("qa_log") or []],
         "search_plan": dump(state.get("search_plan")),
+        "stats": dump(state.get("stats")),
         "assumptions": state.get("assumptions") or [],
         "errors": state.get("errors") or [],
     }
@@ -234,6 +280,22 @@ def _write_outputs(out: Path, state: dict, thread_id: str) -> None:
         for qa in state.get("qa_log") or []
     ] or ["No questions: the request was clear."]
     (out / "questions.md").write_text("\n".join(qa_lines) + "\n", "utf-8")
+
+
+def run_config(
+    thread_id: str, settings: Settings, *, client: AdzunaClient | None, auto_approve: bool
+) -> dict:
+    """The config for every invoke of one run. max_concurrency caps how many analysis
+    batches call the LLM at once, to stay inside the free tier's per-minute limit."""
+    return {
+        "configurable": {
+            "thread_id": thread_id,
+            "auto_approve_plan": auto_approve,
+            "adzuna_client": client,
+            "max_api_calls": settings.max_api_calls_per_run,
+        },
+        "max_concurrency": settings.llm_max_concurrency,
+    }
 
 
 def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
@@ -268,14 +330,7 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
     with AdzunaClient(
         settings.adzuna_app_id, settings.adzuna_app_key, max_calls=settings.max_api_calls_per_run
     ) as client:
-        config = {
-            "configurable": {
-                "thread_id": thread_id,
-                "auto_approve_plan": args.auto_approve,
-                "adzuna_client": client,
-                "max_api_calls": settings.max_api_calls_per_run,
-            }
-        }
+        config = run_config(thread_id, settings, client=client, auto_approve=args.auto_approve)
         pending = run_until_pause(
             graph, {"raw_request": args.request, "user_id": args.user_id}, config
         )

@@ -142,3 +142,20 @@ Examples:
 - Current ["mis analyst"] for role "MIS Analyst" -> ["reporting analyst", "data analyst"]
 - Current ["react native developer"] -> ["mobile developer", "react developer"]
 """
+
+ANALYSE_BATCH = """\
+You read job postings for one role and fill in BatchAnalysis: one result per posting.
+
+For each posting:
+- posting_id: copy the id exactly as given. Never invent, shorten or merge ids.
+- skills: the tools, technologies and skills the text explicitly asks for, as short names
+  ("SQL", "Power BI", "stakeholder management"). Only what the text states. Do not guess
+  skills that are usual for the role, and leave the list empty if none are stated.
+- relevant: true if the posting is really for the requested role (a more senior or junior
+  version still counts); false if it is a different job that only shares words with it.
+
+Rules: return every posting once. Do not add postings. Do not compute counts or salaries.
+
+Example: role "Data Analyst", posting "MIS Executive: maintain Excel trackers, VLOOKUP"
+-> skills ["Excel", "VLOOKUP"], relevant false (an MIS executive role, not data analysis).
+"""

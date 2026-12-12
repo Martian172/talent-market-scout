@@ -18,6 +18,7 @@ from scout.config import MAX_DAYS_OLD, MIN_RELEVANT_POSTINGS, TARGET_POSTINGS
 from scout.llm import structured_for, tool_model
 from scout.schemas import (
     AppliedAnswers,
+    BatchAnalysis,
     BroaderTitles,
     ClarifyQuestion,
     ClarityAssessment,
@@ -118,3 +119,13 @@ def broader_titles(request: HiringRequest, current: list[str]) -> list[str]:
     ]
     result: BroaderTitles = structured_for(BroaderTitles).invoke(messages)
     return result.titles
+
+
+def analyse_batch(role: str, items: list[dict]) -> BatchAnalysis:
+    """Skills and relevance for one batch. items carry only id, title and a short
+    description, so the batch fits the small model's context."""
+    messages = [
+        SystemMessage(prompts.ANALYSE_BATCH),
+        HumanMessage(f"Role: {role}\nPostings (JSON): {json.dumps(items, ensure_ascii=False)}"),
+    ]
+    return structured_for(BatchAnalysis, "batch").invoke(messages)

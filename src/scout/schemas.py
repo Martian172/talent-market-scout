@@ -232,12 +232,29 @@ class SalaryStats(BaseModel):
     median: float = Field(ge=0, description="Median salary.")
     p25: float = Field(ge=0, description="25th percentile salary.")
     p75: float = Field(ge=0, description="75th percentile salary.")
-    disclosed_count: int = Field(ge=0, description="Postings with a usable salary.")
+    disclosed_count: int = Field(
+        ge=0, description="Postings that state a salary that is not Adzuna's prediction."
+    )
     disclosure_share: float = Field(
         ge=0, le=1, description="Share of relevant postings that disclose a non-predicted salary."
     )
     outliers_removed: int = Field(default=0, ge=0, description="Salaries dropped as outliers.")
-    posting_ids: list[str] = Field(default_factory=list, description="Postings behind the figures.")
+    excluded_predicted: int = Field(
+        default=0, ge=0, description="Salaries left out because Adzuna estimated them."
+    )
+    excluded_unusable: int = Field(
+        default=0, ge=0, description="Disclosed salaries left out because no pay period fits."
+    )
+    source_currency: str = Field(
+        default="", description="Currency the postings quoted pay in, before conversion."
+    )
+    fx_rate: float = Field(
+        default=1.0, gt=0, description="Units of currency per unit of source_currency."
+    )
+    fx_rates_as_of: str = Field(default="", description="Date of the fixed exchange-rate table.")
+    posting_ids: list[str] = Field(
+        default_factory=list, description="Postings whose salaries make up the figures."
+    )
 
     @model_validator(mode="after")
     def _percentiles_in_order(self) -> SalaryStats:
@@ -256,6 +273,9 @@ class MarketStats(BaseModel):
     share_last_7_days: float = Field(ge=0, le=1, description="Share posted in the last 7 days.")
     share_last_14_days: float = Field(ge=0, le=1, description="Share posted in the last 14 days.")
     share_last_30_days: float = Field(ge=0, le=1, description="Share posted in the last 30 days.")
+    share_older_than_30_days: float = Field(
+        default=0, ge=0, le=1, description="Share posted more than 30 days ago."
+    )
     distinct_employers: int = Field(ge=0, description="Number of different employers.")
     top_employers: list[EmployerCount] = Field(
         default_factory=list, description="Top employers by posting count."

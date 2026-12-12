@@ -8,7 +8,10 @@
                                                                        +-> coverage
              tools (ToolNode) -> collect -> search_agent        (the tool-calling loop)
              coverage --route_after_coverage--+-> broaden -> search_agent  (max 2 retries)
-                                              +-> END   (analysis is added in Phase 6)
+                                              +-> analyse: route_to_batches
+                                                  +-> Send(analyse_batch) x N  (in parallel)
+                                                  +-> aggregate  (no postings to read)
+             analyse_batch -> aggregate -> END   (the brief is added in Phase 7)
 
 Routing lives in the graph as conditional edges, not inside nodes, so the decisions are
 visible in the graph picture and testable on their own.
@@ -16,6 +19,7 @@ visible in the graph picture and testable on their own.
 
 from __future__ import annotations
 
+from math import ceil
 from typing import Literal
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -25,8 +29,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.store.base import BaseStore
+from langgraph.types import Send
 
-from scout.config import MAX_BROADEN_RETRIES
+from scout.config import BATCH_SIZE, BATCH_THRESHOLD, DESCRIPTION_MAX_CHARS, MAX_BROADEN_RETRIES
+from scout.nodes.aggregate import aggregate
+from scout.nodes.analyse_batch import BatchInput, analyse_batch
 from scout.nodes.apply_answers import apply_answers
 from scout.nodes.ask_user import ask_user
 from scout.nodes.assess import assess
@@ -75,6 +82,49 @@ def route_after_coverage(state: ScoutState) -> Literal["analyse", "broaden"]:
     return "analyse"
 
 
+def route_to_batches(state: ScoutState) -> list[Send] | Literal["aggregate"]:
+    """Fan out: one Send per batch, so batches run in parallel (up to max_concurrency).
+
+    Up to BATCH_THRESHOLD postings fit in one call; above it, batches of BATCH_SIZE keep
+    each call inside the batch model's context. With no postings there is nothing for the
+    model to read, so go straight to aggregate.
+    """
+    postings = state.get("postings") or []
+    if not postings:
+        return "aggregate"
+    size = len(postings) if len(postings) <= BATCH_THRESHOLD else BATCH_SIZE
+    count = ceil(len(postings) / size)
+    request = state.get("request")
+    role = (request.role if request else None) or "the requested role"
+    return [
+        Send(
+            "analyse_batch",
+            BatchInput(
+                batch_index=index + 1,
+                batch_count=count,
+                role=role,
+                items=[
+                    {
+                        "id": p.id,
+                        "title": p.title,
+                        "description": p.description[:DESCRIPTION_MAX_CHARS],
+                    }
+                    for p in postings[index * size : (index + 1) * size]
+                ],
+            ),
+        )
+        for index in range(count)
+    ]
+
+
+def after_coverage(state: ScoutState) -> list[Send] | str:
+    """The conditional edge out of coverage: route_after_coverage decides broaden or
+    analyse; "analyse" is carried out by fanning out to the batches."""
+    if route_after_coverage(state) == "broaden":
+        return "broaden"
+    return route_to_batches(state)
+
+
 def make_checkpointer() -> MemorySaver:
     """In-memory checkpoints that may restore our own Pydantic models (see state.py)."""
     return MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_ALLOWLIST))
@@ -97,6 +147,8 @@ def build_graph(
     builder.add_node("collect", collect)
     builder.add_node("coverage", coverage)
     builder.add_node("broaden", broaden)
+    builder.add_node("analyse_batch", analyse_batch)
+    builder.add_node("aggregate", aggregate)
 
     builder.add_edge(START, "intake")
     builder.add_edge("intake", "assess")
@@ -109,8 +161,10 @@ def build_graph(
     builder.add_edge("tools", "collect")
     builder.add_edge("collect", "search_agent")
     builder.add_conditional_edges(
-        "coverage", route_after_coverage, {"broaden": "broaden", "analyse": END}
+        "coverage", after_coverage, ["broaden", "analyse_batch", "aggregate"]
     )
     builder.add_edge("broaden", "search_agent")
+    builder.add_edge("analyse_batch", "aggregate")
+    builder.add_edge("aggregate", END)
 
     return builder.compile(checkpointer=checkpointer or make_checkpointer(), store=store)

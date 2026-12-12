@@ -46,7 +46,57 @@ HTTP_MAX_ATTEMPTS = 3  # Waits 1s then 2s between tries, then give up and record
 HOURS_PER_YEAR = 2080  # 40 hours x 52 weeks.
 DAYS_PER_YEAR = 260  # 5 working days x 52 weeks.
 MONTHS_PER_YEAR = 12
+WEEKS_PER_YEAR = 52
 OUTLIER_IQR_FACTOR = 1.5  # Tukey's rule: drop salaries outside 1.5 x IQR.
+OUTLIER_MIN_VALUES = 4  # Quartiles of fewer values are too unstable to judge outliers.
+
+# Fixed exchange rates, so a brief is reproducible and the rate used can be quoted.
+# Source: European Central Bank euro reference rates (units of each currency per 1 EUR),
+# published 2026-12-11, covering every currency of an Adzuna country.
+FX_RATES_AS_OF = "2026-12-11"
+ECB_PER_EUR: dict[str, float] = {
+    "EUR": 1.0,
+    "USD": 1.0820,
+    "GBP": 0.83505,
+    "INR": 100.0040,
+    "AUD": 1.6561,
+    "BRL": 6.2078,
+    "CAD": 1.5524,
+    "CHF": 0.9297,
+    "MXN": 21.5423,
+    "NZD": 2.0065,
+    "PLN": 4.4675,
+    "SGD": 1.4024,
+    "ZAR": 18.9058,
+}
+# The same table as US dollars per one unit of each currency.
+FX_RATES_TO_USD: dict[str, float] = {
+    code: ECB_PER_EUR["USD"] / per_eur for code, per_eur in ECB_PER_EUR.items()
+}
+
+# Lowest and highest plausible full-time annual pay, in local currency. Hourly, daily,
+# weekly and monthly ranges are derived from these, so the size of a figure can reveal its
+# pay period when the posting does not say. Wide on purpose: they only reject the absurd.
+PAY_ANNUAL_RANGE: dict[str, tuple[float, float]] = {
+    "USD": (15_000, 1_000_000),
+    "CAD": (20_000, 1_000_000),
+    "AUD": (25_000, 1_000_000),
+    "NZD": (25_000, 800_000),
+    "GBP": (12_000, 800_000),
+    "EUR": (12_000, 800_000),
+    "CHF": (25_000, 1_000_000),
+    "SGD": (15_000, 1_000_000),
+    "INR": (150_000, 50_000_000),  # 1.5 lakh to 5 crore a year.
+    "BRL": (15_000, 3_000_000),
+    "MXN": (60_000, 10_000_000),
+    "PLN": (30_000, 2_000_000),
+    "ZAR": (40_000, 6_000_000),
+}
+
+# --- Skills ------------------------------------------------------------------------------
+
+SKILL_MERGE_THRESHOLD = 90  # rapidfuzz ratio for two spellings to count as one skill.
+SKILL_MERGE_MIN_CHARS = 4  # Shorter names (R, C, SQL, AWS) are only merged by synonym.
 
 # --- Confidence tags (High / Medium / Low) ---------------------------------------------
 
