@@ -1,0 +1,200 @@
+"""The web UI: the pure functions in scout.ui, and the Streamlit page driven end to end
+with Streamlit's AppTest (LLM faked, jobs API served by respx)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import respx
+from fakes import PATCHED, STOP, CountingIterator, FakeLLM, FakeToolModel, tool_call
+from langchain_core.messages import AIMessage
+from streamlit.testing.v1 import AppTest
+
+from scout import config as scout_config
+from scout import llm_calls
+from scout.ui import (
+    clarify_resume,
+    form_request,
+    pending_pause,
+    plan_resume,
+    progress_line,
+    raw_request,
+)
+
+APP = str(Path(__file__).parent.parent / "app" / "streamlit_app.py")
+FIXTURES = Path(__file__).parent / "fixtures"
+PLAN = {
+    "title_variants": ["software engineer"],
+    "where": "Austin",
+    "country_code": "us",
+    "max_days_old": 30,
+    "target_postings": 80,
+    "min_relevant": 30,
+}
+
+
+# --- Form to request ----------------------------------------------------------------------
+
+
+def test_form_fields_become_a_request() -> None:
+    request, problem = form_request("Data Analyst", " Bangalore ", "senior", "", "usd")
+    assert problem is None
+    assert (request.role, request.location, request.seniority, request.currency) == (
+        "Data Analyst",
+        "Bangalore",
+        "senior",
+        "USD",
+    )
+    assert request.work_mode is None
+
+
+def test_a_missing_role_is_refused() -> None:
+    assert form_request("  ", "Pune") == (None, "Enter the role you are hiring for.")
+
+
+def test_a_bad_currency_names_the_field() -> None:
+    request, problem = form_request("Nurse", "London", currency="pounds")
+    assert request is None and problem.startswith("currency")
+
+
+def test_raw_request_joins_what_was_given() -> None:
+    assert raw_request("Nurse", "London") == "Nurse, London"
+    assert raw_request("Nurse", "") == "Nurse"
+
+
+# --- Resume values ------------------------------------------------------------------------
+
+
+CLARIFY = {
+    "kind": "clarify",
+    "round": 1,
+    "questions": ["Which kind of engineer?", "All of Texas, or one city?"],
+    "defaults": {
+        "Which kind of engineer?": "Software Engineer",
+        "All of Texas, or one city?": "All of Texas",
+    },
+}
+
+
+def test_typed_answers_are_sent_in_order() -> None:
+    assert clarify_resume(CLARIFY, ["civil", "Austin"]) == {"answers": ["civil", "Austin"]}
+
+
+def test_an_empty_box_sends_the_suggestion() -> None:
+    assert clarify_resume(CLARIFY, ["", "  "]) == {"answers": ["Software Engineer", "All of Texas"]}
+
+
+def test_approve_ignores_the_edit_boxes() -> None:
+    assert plan_resume(PLAN, approve=True, titles="x") == {"action": "approve"}
+
+
+def test_only_changed_plan_fields_are_sent() -> None:
+    resume = plan_resume(
+        PLAN,
+        approve=False,
+        titles="software engineer, backend engineer",
+        where="Austin",
+        max_days_old=30,
+    )
+    assert resume == {
+        "action": "edit",
+        "plan": {"title_variants": ["software engineer", "backend engineer"]},
+    }
+
+
+def test_an_empty_where_searches_the_whole_country() -> None:
+    resume = plan_resume(PLAN, approve=False, titles="software engineer", where="", max_days_old=45)
+    assert resume == {"action": "edit", "plan": {"where": None, "max_days_old": 45}}
+
+
+def test_an_edit_with_no_changes_is_an_approval() -> None:
+    assert plan_resume(
+        PLAN, approve=False, titles="software engineer", where="Austin", max_days_old=30
+    ) == {"action": "approve"}
+
+
+def test_pending_pause_reads_the_interrupt_payload() -> None:
+    paused = SimpleNamespace(interrupts=(SimpleNamespace(value=CLARIFY),))
+    assert pending_pause(paused) == CLARIFY
+    assert pending_pause(SimpleNamespace(interrupts=())) is None
+
+
+def test_progress_lines() -> None:
+    assert progress_line("broaden", {"fetch_attempt": 1}).endswith("(retry 1)")
+    assert "2 issues noted" in progress_line("write_brief", {"errors": ["a", "b"]})
+    assert progress_line("tools", {}) is None  # Not worth a line.
+
+
+# --- The page, end to end -----------------------------------------------------------------
+
+
+@pytest.fixture
+def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """The real app with faked LLM calls, a scripted search model and mocked Adzuna.
+    It runs in a temporary folder, so the client's relative .cache/adzuna is a fresh
+    one: no real cached response can stand in for the mock, and nothing is written."""
+    monkeypatch.chdir(tmp_path)
+    fake = FakeLLM()
+    for name in PATCHED:
+        if name != "search_step":
+            monkeypatch.setattr(llm_calls, name, getattr(fake, name))
+    feed = CountingIterator(
+        [AIMessage(content="", tool_calls=[tool_call("software engineer")]), STOP]
+    )
+    model = FakeToolModel(messages=feed)
+    monkeypatch.setattr(llm_calls, "tool_model", lambda tools: model.bind_tools(tools))
+    monkeypatch.setattr(scout_config, "load_env", lambda *a, **k: None)  # Never read .env.
+    for name, value in {
+        "ADZUNA_APP_ID": "test-app-id-77",
+        "ADZUNA_APP_KEY": "test-secret-key-99",
+        "GOOGLE_API_KEY": "test-google",
+    }.items():
+        monkeypatch.setenv(name, value)
+    austin = json.loads((FIXTURES / "adzuna_us_software_engineer_austin.json").read_text("utf-8"))
+    with respx.mock(assert_all_called=False) as api:
+        route = api.get(url__regex=r"https://api.adzuna.com/v1/api/jobs/us/search/\d+").respond(
+            200, json=austin
+        )
+        at = AppTest.from_file(APP, default_timeout=60)
+        at.route = route  # So a test can check the mocked API was really called.
+        yield at
+
+
+def _button(at: AppTest, label: str):
+    return next(b for b in at.button if b.label == label)
+
+
+def test_the_page_runs_engineer_texas_through_both_pauses(page: AppTest) -> None:
+    at = page.run()
+    assert not at.exception
+    at.text_input[0].input("Engineer")
+    at.text_input[1].input("Texas")
+    _button(at, "Run").click()
+    at.run()
+
+    # Pause 1: the clarify questions.
+    assert at.subheader[0].value == "A few details first"
+    at.text_input[0].input("software")
+    at.text_input[1].input("Austin")
+    _button(at, "Continue").click()
+    at.run()
+
+    # Pause 2: the search plan.
+    assert at.subheader[0].value == "Review the search plan"
+    _button(at, "Approve and search").click()
+    at.run()
+
+    assert not at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "Hiring outlook" in text and "Software Engineer" in text
+    assert {b.label for b in at.get("download_button")} == {"Download JSON", "Download Markdown"}
+    assert page.route.call_count == 1
+
+
+def test_missing_keys_show_a_setup_message(page: AppTest, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ADZUNA_APP_ID")
+    at = page.run()
+    assert at.error and "ADZUNA_APP_ID" in at.error[0].value
