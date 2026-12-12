@@ -574,3 +574,12 @@ def test_pay_facts_explain_an_outlier_gap() -> None:
     facts = "; ".join(next(c for c in found if c.key == "pay").facts)
     assert "6 disclosed salaries (1 outlier removed)" in facts
     assert "7 of 61 postings" in facts
+
+
+def test_no_lead_skill_says_why_not_that_none_were_named(monkeypatch) -> None:
+    """Skills each seen in one posting are named, just too thinly to lead the ad."""
+    thin = [SkillCount(skill="AWS", count=1, share=1 / 61, posting_ids=["p9"])]
+    monkeypatch.setattr(llm_calls, "write_brief", lambda facts, fb=None: draft())
+    brief = write_brief(brief_state(market(pay=PAY, skills=thin)))["brief"]
+    assert brief.recommendations.lead_skills == []
+    assert "no skill named in 2+ postings" in to_markdown(brief)

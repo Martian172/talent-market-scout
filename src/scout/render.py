@@ -6,6 +6,7 @@ does not.
 
 from __future__ import annotations
 
+from scout.config import LEAD_SKILL_MIN_POSTINGS
 from scout.schemas import MarketBrief
 
 
@@ -53,7 +54,8 @@ def to_markdown(brief: MarketBrief) -> str:
             if band
             else "not enough disclosed salaries to suggest one"
         ),
-        "- **Lead skills:** " + (", ".join(rec.lead_skills) or "none named in the postings"),
+        "- **Lead skills:** "
+        + (", ".join(rec.lead_skills) or f"no skill named in {LEAD_SKILL_MIN_POSTINGS}+ postings"),
         "",
         "## Hiring outlook",
         "",
