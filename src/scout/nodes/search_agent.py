@@ -84,16 +84,38 @@ def _fixed_args(args: dict[str, Any], plan: SearchPlan) -> dict[str, Any]:
     }
 
 
-def _fallback_calls(plan: SearchPlan, budget: int) -> AIMessage:
-    """If the model is unavailable, search each title variant's first page ourselves."""
+def searched_titles(messages: list[AnyMessage]) -> set[str]:
+    """Titles already searched this run (as sent, with any "remote" added), any page."""
+    return {
+        str((call.get("args") or {}).get("title", "")).casefold()
+        for message in messages
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    }
+
+
+def _fallback_calls(
+    plan: SearchPlan, budget: int, skip: set[str] | None = None, start: int = 1
+) -> AIMessage | None:
+    """If the model is unavailable, search the first page of each title variant not yet
+    searched ourselves: deterministic, and it never repeats a search. None if every
+    variant has been searched or no calls are left."""
+    skip = skip or set()
+    titles = [
+        t
+        for t in plan.title_variants
+        if _fixed_args({"title": t}, plan)["title"].casefold() not in skip
+    ][:budget]
+    if not titles:
+        return None
     calls = [
         {
             "name": search_jobs.name,
             "args": _fixed_args({"title": title, "page": 1}, plan),
-            "id": f"fallback-{n}",
+            "id": f"fallback-{start}-{n}",
             "type": "tool_call",
         }
-        for n, title in enumerate(plan.title_variants[:budget], start=1)
+        for n, title in enumerate(titles, start=1)
     ]
     return AIMessage(content="", tool_calls=calls)
 
@@ -123,14 +145,16 @@ def search_agent(state: ScoutState, config: RunnableConfig) -> dict:
     try:
         reply = llm_calls.search_step(system_prompt(plan, state, cap), [*messages, *new], TOOLS)
     except Exception as exc:
-        if any(isinstance(m, ToolMessage) for m in messages):
-            # Searches already ran this round; stop rather than guess.
+        # Search the first page of every title variant not searched yet; once all have
+        # been searched, stop with what was found rather than guess at more pages.
+        fallback = _fallback_calls(plan, budget, searched_titles(messages), start=len(messages) + 1)
+        if fallback is None:
             return {"errors": [f"search_agent: the model failed ({type(exc).__name__})."]}
         errors.append(
-            f"search_agent: the model failed ({type(exc).__name__}); searched each "
-            "title variant's first page instead."
+            f"search_agent: the model failed ({type(exc).__name__}); searched the first "
+            "page of each title variant not yet searched instead."
         )
-        return {"messages": [*new, _fallback_calls(plan, budget)], "errors": errors}
+        return {"messages": [*new, fallback], "errors": errors}
 
     if reply.tool_calls:
         calls = [

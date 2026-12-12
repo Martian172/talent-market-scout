@@ -41,9 +41,38 @@ def share_older_than(postings: Iterable[Posting], now: datetime, days: int) -> f
     return sum(1 for age in ages if age > timedelta(days=days)) / len(ages) if ages else 0.0
 
 
+# Legal-form words that do not make a different employer: "Oracle" and "Oracle
+# Corporation" post the same jobs. Only trailing words are dropped, never the whole name.
+_LEGAL_SUFFIXES = {
+    "corporation",
+    "corp",
+    "incorporated",
+    "inc",
+    "limited",
+    "ltd",
+    "llc",
+    "llp",
+    "plc",
+    "co",
+    "company",
+    "gmbh",
+    "ag",
+    "pvt",
+    "private",
+    "pty",
+    "sa",
+    "bv",
+    "group",
+}
+
+
 def _employer_key(name: str | None) -> str:
-    """Case and spacing do not make a different employer."""
-    return " ".join((name or "").casefold().split())
+    """Case, spacing, punctuation and a trailing legal form do not make a different
+    employer: "Oracle Corporation", "ORACLE" and "Oracle, Inc." are one."""
+    words = re.sub(r"[^\w&]+", " ", (name or "").casefold()).split()
+    while len(words) > 1 and words[-1] in _LEGAL_SUFFIXES:
+        words.pop()
+    return " ".join(words)
 
 
 def employer_counts(

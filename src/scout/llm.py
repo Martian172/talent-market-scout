@@ -6,17 +6,23 @@ Reliability comes in three layers, cheapest first:
    is told what was wrong, so the model can fix it instead of repeating it.
 3. The Groq model takes over if Gemini still fails. After a daily-quota error Gemini is
    benched for a while, so later calls go straight to Groq instead of waiting on it.
+Every attempt also has a hard wall-clock deadline: a provider SDK can sit in its own
+retry loop (honouring a server's "retry later") well past the HTTP timeout, so a model
+that has not answered in time is treated as failed and, briefly, benched.
 The nodes add a fourth layer: if every model fails they fall back to simple rules and
 record the error, so the run never crashes on an LLM failure.
 """
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import random
 import time
 import warnings
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from functools import lru_cache
 from typing import Literal
 
@@ -43,6 +49,8 @@ LLM_TIMEOUT_S = 30  # A structured reply rarely takes over 15 s; 30 s catches a 
 PROVIDER_MAX_RETRIES = 1  # One client-level retry on 429 and 5xx; then our own layers.
 STRUCTURED_ATTEMPTS = 2  # Whole-call attempts per model before switching to the fallback.
 QUOTA_BENCH_S = 600  # After a daily-quota error, skip that model for 10 minutes.
+CALL_DEADLINE_S = 45  # Hard cap per attempt, whatever the SDK does inside the call.
+SLOW_BENCH_S = 120  # After a call misses the deadline, skip that model for 2 minutes.
 # Error text that means "no more requests today": retrying cannot help.
 _QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "exceeded your current quota", "quota exceeded")
 # Wait between those attempts: about 1 s, growing, with jitter so parallel calls spread out.
@@ -58,8 +66,28 @@ def is_quota_error(exc: BaseException) -> bool:
     return any(marker.casefold() in text.casefold() for marker in _QUOTA_MARKERS)
 
 
-def bench(model: object) -> None:
-    _benched[id(model)] = time.monotonic() + QUOTA_BENCH_S
+# Runs each model call so the caller can stop waiting at the deadline. A call that
+# misses it keeps running in its thread until the SDK gives up; its result is ignored.
+_CALLS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="llm-call")
+
+
+class CallDeadlineExceeded(TimeoutError):
+    """The model did not answer within CALL_DEADLINE_S."""
+
+
+def bench(model: object, seconds: float | None = None) -> None:
+    _benched[id(model)] = time.monotonic() + (QUOTA_BENCH_S if seconds is None else seconds)
+
+
+def invoke_by_deadline(runnable: Runnable, messages: list[BaseMessage]) -> object:
+    """runnable.invoke(messages), but give up after CALL_DEADLINE_S. The context is
+    copied so the call keeps LangGraph's run context in its worker thread."""
+    future = _CALLS.submit(contextvars.copy_context().run, runnable.invoke, messages)
+    try:
+        return future.result(timeout=CALL_DEADLINE_S)
+    except FutureTimeout:
+        future.cancel()
+        raise CallDeadlineExceeded(f"no reply within {CALL_DEADLINE_S} s") from None
 
 
 def is_benched(model: object) -> bool:
@@ -88,20 +116,21 @@ def _feedback(exc: Exception) -> HumanMessage:
 
 def _attempts(runnable: Runnable, messages: list[BaseMessage]) -> object:
     """STRUCTURED_ATTEMPTS tries on one model. A validation failure is fed back into the
-    next try; a quota error is not retried, since the quota will not come back in seconds."""
+    next try. A quota error or a missed deadline is not retried on the same model: the
+    quota will not come back in seconds, and a second wait would double the delay."""
     current = messages
     last: Exception | None = None
     for attempt in range(STRUCTURED_ATTEMPTS):
         if attempt:
             _wait(attempt - 1)
         try:
-            return runnable.invoke(current)
+            return invoke_by_deadline(runnable, current)
         except (ValidationError, OutputParserException) as exc:
             last = exc
             current = [*messages, _feedback(exc)]
         except Exception as exc:
             last = exc
-            if is_quota_error(exc):
+            if is_quota_error(exc) or isinstance(exc, CallDeadlineExceeded):
                 break
     assert last is not None
     raise last
@@ -119,6 +148,8 @@ def _guarded(main_model: object, main: Runnable, backup: Runnable | None, run) -
             except Exception as exc:
                 if is_quota_error(exc):
                     bench(main_model)
+                elif isinstance(exc, CallDeadlineExceeded):
+                    bench(main_model, SLOW_BENCH_S)
                 if backup is None:
                     raise
         return run(backup, messages)
@@ -188,4 +219,4 @@ def tool_model(tools: Sequence[BaseTool], settings: Settings | None = None) -> R
     settings = settings or validate_env()
     model = get_model("agent", settings)
     backup = get_model("fallback", settings).bind_tools(tools) if has_fallback(settings) else None
-    return _guarded(model, model.bind_tools(tools), backup, lambda r, m: r.invoke(m))
+    return _guarded(model, model.bind_tools(tools), backup, invoke_by_deadline)

@@ -257,7 +257,7 @@ SQL_FACTS = "SQL is asked for in 20 of 61 postings (33%)"
         # Numbers, fractions and scale as words.
         ("Sixty-one postings were found.", "61 postings", "Sixty"),
         ("Half of postings ask for SQL.", SQL_FACTS, "Half"),
-        ("A third of postings ask for SQL.", SQL_FACTS, "third"),
+        ("A third of postings ask for SQL.", SQL_FACTS, "A third"),
         ("Pay is around INR 12 lakh.", "median annual pay INR 1,275,000; 12 skills", "lakh"),
         ("Pay is about USD 150k.", "median annual pay USD 150,000", "150k"),
         # A real number of the wrong kind next to a currency.
@@ -274,6 +274,22 @@ def test_the_check_catches_unsupported_claims(text: str, facts: str, caught: str
 def test_a_window_stated_in_the_facts_may_be_repeated() -> None:
     facts = "61 postings; 34% posted in the last 7 days"
     assert check_text("34% of the 61 postings came in the last 7 days.", facts) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "facts"),
+    [
+        # An ordinal is not a fraction.
+        (
+            "Third skill: Power BI is asked for in 2 of 63 postings (3%).",
+            "Power BI is asked for in 2 of 63 postings (3%)",
+        ),
+        # A hyphenated window is still a window from the facts.
+        ("Most of the 30-day postings are recent.", "98% in the last 30 days"),
+    ],
+)
+def test_the_check_does_not_flag_sound_wording(text: str, facts: str) -> None:
+    assert check_text(text, facts) == []
 
 
 def test_a_word_the_facts_use_is_allowed() -> None:

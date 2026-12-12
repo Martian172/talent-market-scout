@@ -41,7 +41,7 @@ from scout.tools.adzuna import SUPPORTED_COUNTRIES
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # Keys without digits: a digit in a key would end up in the allowed numbers.
 SKILL_KEYS = ("top_skill", "second_skill", "third_skill")
-_DAYS = re.compile(r"\b(\d+)\s+days?\b", re.IGNORECASE)
+_DAYS = re.compile(r"\b(\d+)(?:\s+|-)days?\b", re.IGNORECASE)  # "30 days", "30-day"
 # An amount next to a currency code or sign must be one of the money values in the facts.
 _MONEY = re.compile(r"(?:\b[A-Z]{3}\b|[$₹£€])\s?(\d[\d,]*(?:\.\d+)?)")
 _SCALED = re.compile(
@@ -53,7 +53,8 @@ _UNSUPPORTED = re.compile(
     r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
     r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty"
     r"|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|lakhs?|crores?"
-    r"|dozens?|half|halves|thirds?|quarters?|double[ds]?|triple[ds]?|halved|twice"
+    r"|dozens?|half|halves|(?:a|one|two)\s+(?:third|quarter)|thirds|quarters"
+    r"|double[ds]?|triple[ds]?|halved|twice"
     r"|average|national|rising|risen|rose|growing|grew|growth|increas\w*|declin\w*"
     r"|fell|falling|dropp\w*|surg\w*|year[- ](?:over|on)[- ]year|last year)\b",
     re.IGNORECASE,

@@ -26,6 +26,10 @@ def _plural(n: int) -> str:
     return f"{n} posting" if n == 1 else f"{n} postings"
 
 
+def _pronoun(n: int) -> str:
+    return "it is" if n == 1 else "they are"
+
+
 def aggregate(state: ScoutState) -> dict:
     postings = state.get("postings") or []
     answers: dict[str, PostingAnalysis] = {
@@ -41,11 +45,12 @@ def aggregate(state: ScoutState) -> dict:
     if dropped:
         notes.append(
             f"The batch model judged {_plural(len(dropped))} not to be this role; "
-            "they are left out of the analysis."
+            f"{_pronoun(len(dropped))} left out of the analysis."
         )
     if unanswered:
         notes.append(
-            f"The batch model did not return {_plural(unanswered)}; they are kept, "
+            f"The batch model did not return {_plural(unanswered)}; "
+            f"{_pronoun(unanswered)} kept, "
             "with no skills read from them."
         )
 

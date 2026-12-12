@@ -163,7 +163,8 @@ def salary_stats(
     if unusable:
         notes.append(f"Left out {unusable} disclosed salaries that fit no plausible pay period.")
     if outliers:
-        notes.append(f"Left out {outliers} outlier salaries (outside 1.5 x IQR).")
+        noun = "salary" if outliers == 1 else "salaries"
+        notes.append(f"Left out {outliers} outlier {noun} (outside 1.5 x IQR).")
     if not kept:
         return SalaryResult(None, notes)
     if rate != 1.0:

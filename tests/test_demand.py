@@ -64,3 +64,18 @@ def test_top_five_by_count_with_ties_broken_by_name() -> None:
 
 def test_no_postings_gives_no_employers() -> None:
     assert employer_counts([]) == (0, [])
+
+
+def test_a_legal_form_does_not_make_a_different_employer() -> None:
+    names = [
+        "Oracle",
+        "Oracle Corporation",
+        "ORACLE, Inc.",
+        "Tata Consultancy Services Ltd",
+        "Tata Consultancy Services",
+        "Group",
+    ]
+    postings = [make(f"p{i}", 1, name) for i, name in enumerate(names)]
+    distinct, top = employer_counts(postings)
+    assert distinct == 3  # Oracle, Tata Consultancy Services, and "Group" kept whole.
+    assert top[0].count == 3 and top[0].name == "Oracle"

@@ -224,6 +224,38 @@ def test_model_failure_falls_back_to_one_search_per_title(
     assert any(e.startswith("search_agent: the model failed") for e in result["errors"])
 
 
+def test_a_model_failure_mid_search_searches_the_unsearched_titles(
+    fake, api, bangalore, tmp_path, monkeypatch
+) -> None:
+    """Rate-limited after its first turn: the agent still covers the other title
+    variants, once each, instead of stopping with one search."""
+    monkeypatch.setattr(
+        fake,
+        "make_plan",
+        lambda request: llm_calls.plan_from(
+            request, ["data analyst", "data analytics", "business data analyst"], "Bangalore"
+        ),
+    )
+    monkeypatch.setattr(llm_calls, "make_plan", fake.make_plan)
+    replies = iter([calls("data analyst")])
+
+    def step(system_prompt, messages, tools):
+        try:
+            return next(replies)
+        except StopIteration:
+            raise RuntimeError("429 rate limited") from None
+
+    monkeypatch.setattr(llm_calls, "search_step", step)
+    route = api.get(url__regex=SEARCH).respond(200, json=bangalore)
+    result, _, _ = run(tmp_path)
+
+    titles = [call.request.url.params["what"] for call in route.calls]
+    assert titles.count("data analyst") == 1  # Never repeated.
+    assert {"data analytics", "business data analyst"} <= set(titles)
+    assert any("not yet searched" in e for e in result["errors"])
+    assert result["brief"] is not None
+
+
 # --- Pieces on their own ------------------------------------------------------------------
 
 

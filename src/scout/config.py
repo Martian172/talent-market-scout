@@ -114,8 +114,9 @@ STALE_DAYS = 21  # A posting still listed after three weeks counts as a role sta
 STALE_SHARE = 0.40  # ...and 40%+ of them is Hard to fill. In a 30-day search a steady flow
 # of postings leaves about 30% (9 of 30 days) older than 21 days; well above that means
 # postings are piling up rather than being filled.
-NICHE_MAX_POSTINGS = 15  # Under 15 relevant postings even after broadening: a rare role
-# with a small, specialist talent pool, so Hard to fill.
+NICHE_MAX_POSTINGS = 15  # Under 15 relevant postings even after broadening (or after the
+# relevance check removed most of them): a rare role with a small, specialist talent
+# pool, so Hard to fill.
 COMPETITIVE_MIN_EMPLOYERS = 15  # 15+ distinct employers chasing the same profile...
 COMPETITIVE_RECENT_DAYS = 14  # ...counting postings from the last two weeks...
 COMPETITIVE_RECENT_SHARE = 0.50  # ...and 50%+ of postings are that recent.

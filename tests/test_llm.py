@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, ValidationError
@@ -105,6 +107,42 @@ def test_the_bench_ends(clear_bench, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm, "QUOTA_BENCH_S", 0)
     llm.bench(main)  # Re-bench with a zero-length bench: it is already over.
     assert llm.structured(main, Answer, FakeModel([{"value": 1}])).invoke("hi") == Answer(value=2)
+
+
+class SlowModel:
+    """Answers only after `delay` seconds, like an SDK stuck in its own retry loop."""
+
+    def __init__(self, delay: float) -> None:
+        self.delay = delay
+        self.calls = 0
+
+    def with_structured_output(self, schema: type[BaseModel]) -> RunnableLambda:
+        def reply(_messages):
+            self.calls += 1
+            time.sleep(self.delay)
+            return schema(value=9)
+
+        return RunnableLambda(reply)
+
+
+def test_a_call_past_the_deadline_moves_on_to_the_backup(
+    clear_bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(llm, "CALL_DEADLINE_S", 0.05)
+    slow, backup = SlowModel(delay=1.0), FakeModel([{"value": 1}])
+    started = time.monotonic()
+    assert llm.structured(slow, Answer, backup).invoke("hi") == Answer(value=1)
+    assert time.monotonic() - started < 0.9  # Did not wait for the slow reply.
+    assert slow.calls == 1  # Not retried: a second wait would double the delay.
+    assert llm.is_benched(slow)
+
+
+def test_a_slow_call_without_a_backup_raises_a_deadline_error(
+    clear_bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(llm, "CALL_DEADLINE_S", 0.05)
+    with pytest.raises(llm.CallDeadlineExceeded):
+        llm.structured(SlowModel(delay=1.0), Answer).invoke("hi")
 
 
 def _settings(groq: str | None) -> Settings:
