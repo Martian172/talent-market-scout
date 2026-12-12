@@ -7,3 +7,7 @@
 __pycache__/
 .cache/
 .claude/settings.local.json
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.streamlit/secrets.toml

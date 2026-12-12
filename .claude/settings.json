@@ -25,7 +25,7 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          { "type": "command", "command": "ruff format --quiet . && ruff check --fix --quiet . || true" }
+          { "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && ruff format --quiet . && ruff check --fix --quiet . || true" }
         ]
       }
     ]
