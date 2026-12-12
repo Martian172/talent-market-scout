@@ -45,6 +45,8 @@ def _apply_preferences(
     updates, assumptions = {}, []
     for name in PREFERENCE_FIELDS:
         value = preferences.get(name)
+        if name == "country_code" and request.location:
+            continue  # The place asked for decides the country, never an old preference.
         if value and getattr(request, name) is None:
             updates[name] = value
             assumptions.append(f"Used your saved preference {name} = {value!r}.")
@@ -54,6 +56,19 @@ def _apply_preferences(
         return HiringRequest.model_validate({**request.model_dump(), **updates}), assumptions
     except ValueError:
         return request, ["Ignored saved preferences that are no longer valid."]
+
+
+def filled_fields(before: HiringRequest, after: HiringRequest) -> list[str]:
+    """Preference fields the agent filled between before and after. A country mapped
+    from the user's own location counts as the user's; a currency defaulted from it, or
+    anything taken from memory, does not."""
+    return [
+        name
+        for name in PREFERENCE_FIELDS
+        if getattr(before, name) is None
+        and getattr(after, name) is not None
+        and not (name == "country_code" and country_for_location(before.location))
+    ]
 
 
 def intake(state: ScoutState, runtime: Runtime) -> dict:
@@ -74,6 +89,7 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
                 "split it on the first comma instead."
             )
 
+    parsed = request  # What the user said, before any default or saved preference.
     if runtime.store is not None:
         try:
             item = runtime.store.get(("users", user_id), "preferences")
@@ -86,6 +102,7 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
 
     request, filled = fill_country_and_currency(request)
     assumptions += filled
+    defaulted = filled_fields(parsed, request)
     if request.country_code and request.country_code not in SUPPORTED_COUNTRIES:
         assumptions.append(f"Country '{request.country_code}' has no Adzuna job data.")
 
@@ -93,6 +110,7 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
         "raw_request": raw,
         "request": request,
         "user_id": user_id,
+        "defaulted_fields": defaulted,
         "clarify_rounds": 0,
         "fetch_attempt": 0,
         "api_calls": 0,

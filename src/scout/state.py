@@ -76,6 +76,10 @@ class ScoutState(TypedDict, total=False):
     request: HiringRequest
     # Key for long-term preferences in the Store. Written by: intake.
     user_id: str
+    # Request fields the agent filled itself (a default or a saved preference), not the
+    # user. save_memory never stores these, so a guess is not remembered as a preference.
+    # Written by: intake and apply_answers (which replace the whole list).
+    defaulted_fields: list[str]
     # Is the request clear, what is ambiguous, the questions and their defaults.
     # Written by: assess. Read by route_after_assess to pause or skip.
     clarity: ClarityAssessment

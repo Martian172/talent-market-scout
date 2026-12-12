@@ -11,7 +11,7 @@ import re
 
 from scout import llm_calls
 from scout.config import MAX_CLARIFY_ROUNDS
-from scout.nodes.intake import fill_country_and_currency
+from scout.nodes.intake import PREFERENCE_FIELDS, fill_country_and_currency, filled_fields
 from scout.schemas import QA, ClarityAssessment
 from scout.state import ScoutState
 
@@ -80,6 +80,7 @@ def apply_answers(state: ScoutState) -> dict:
         }
 
     vague = sorted(rule_vague | set(model_vague))
+    answered = new_request  # Before the currency default below.
     new_request, filled = fill_country_and_currency(new_request)
     assumptions += filled
 
@@ -95,6 +96,13 @@ def apply_answers(state: ScoutState) -> dict:
             "assumptions": assumptions,
             "errors": errors,
         }
+
+    # Fields the answers changed are now the user's, unless a default stood in for an
+    # answer this round; a currency defaulted from the country stays the agent's guess.
+    changed = [n for n in PREFERENCE_FIELDS if getattr(new_request, n) != getattr(request, n)]
+    kept = [n for n in state.get("defaulted_fields", []) if n not in changed]
+    guessed = changed if vague else []
+    defaulted_fields = sorted(set(kept) | set(guessed) | set(filled_fields(answered, new_request)))
 
     defaults_used: list[QA] = []
     for n in vague:
@@ -113,6 +121,7 @@ def apply_answers(state: ScoutState) -> dict:
         )
     return {
         "request": new_request,
+        "defaulted_fields": defaulted_fields,
         "clarity": ClarityAssessment(is_clear=True),
         "qa_log": defaults_used,
         "assumptions": assumptions,

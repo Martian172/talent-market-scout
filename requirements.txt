@@ -1,6 +1,8 @@
 # Exact versions resolved together with pip on 2026-12-12 (Python 3.13).
 # tenacity is 9.1.4, not the latest 9.2.1, because google-genai requires tenacity<9.2.0.
 langgraph==1.3.3
+langgraph-checkpoint==4.3.2  # graph.py relies on JsonPlusSerializer(allowed_msgpack_modules=).
+langgraph-checkpoint-sqlite==3.2.0  # SqliteStore: preferences survive between CLI runs.
 langchain==1.6.0
 langchain-core==1.9.4
 langchain-google-genai==4.6.0

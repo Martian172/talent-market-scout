@@ -108,14 +108,23 @@ MEDIUM_MIN_POSTINGS = 10  # 10-29 postings (or 30+ with a mixed signal) is Mediu
 
 # --- Hiring outlook (demand signals used as proxies for supply) ------------------------
 
-HARD_STALE_DAYS = 30  # A posting older than this counts as a role staying open.
-HARD_STALE_SHARE = 0.40  # 40%+ stale postings means the role is Hard to fill.
-NICHE_MAX_POSTINGS = 15  # Fewer postings than this marks a niche role...
-NICHE_MIN_SPECIALIST_SKILLS = 3  # ...and asking for 3+ specialist skills makes it Hard to fill.
-HARD_PAY_PREMIUM_RATIO = 1.20  # Median pay 20%+ above the broadened search's median.
+# Postings show demand, not supply, so each rule reads a demand signal as a hint about
+# how hard the role is to fill. Checked in order: Hard to fill, then Competitive.
+STALE_DAYS = 21  # A posting still listed after three weeks counts as a role staying open...
+STALE_SHARE = 0.40  # ...and 40%+ of them is Hard to fill. In a 30-day search a steady flow
+# of postings leaves about 30% (9 of 30 days) older than 21 days; well above that means
+# postings are piling up rather than being filled.
+NICHE_MAX_POSTINGS = 15  # Under 15 relevant postings even after broadening: a rare role
+# with a small, specialist talent pool, so Hard to fill.
 COMPETITIVE_MIN_EMPLOYERS = 15  # 15+ distinct employers chasing the same profile...
 COMPETITIVE_RECENT_DAYS = 14  # ...counting postings from the last two weeks...
 COMPETITIVE_RECENT_SHARE = 0.50  # ...and 50%+ of postings are that recent.
+
+# --- Brief ------------------------------------------------------------------------------
+
+BRIEF_TOP_SKILL_INSIGHTS = 3  # Skills that get an insight of their own.
+LEAD_SKILLS_MIN, LEAD_SKILLS_MAX = 3, 6  # Skills to lead the job description with.
+MEMORY_PATH = ".cache/scout_memory.sqlite"  # Where the CLI keeps saved preferences.
 
 
 class MissingConfigError(RuntimeError):

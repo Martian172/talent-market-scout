@@ -16,14 +16,18 @@ import json
 import sys
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
+from langgraph.store.sqlite import SqliteStore
 from langgraph.types import Command
 
-from scout.config import MissingConfigError, Settings, load_env, validate_env
+from scout.config import MEMORY_PATH, MissingConfigError, Settings, load_env, validate_env
 from scout.graph import build_graph
+from scout.nodes.save_memory import PREFERENCES_KEY, namespace
+from scout.render import to_markdown
 from scout.schemas import MarketStats
 from scout.tools.adzuna import AdzunaClient
 
@@ -136,7 +140,7 @@ def trace(node: str, update: dict) -> None:
             else:
                 print(f"[search_agent] {_model(reply)} stopped: {_text(reply)[:120]}")
         if not replies:
-            print("[search_agent] stopped without asking the model (limit or error)")
+            print("[search_agent] stopped by code: target met, budget used or stop error")
     elif node == "tools":
         for message in update.get("messages", []):
             print(f"[tools] {_text(message)[:150]}")
@@ -256,7 +260,8 @@ def summarise(state: dict, thread_id: str) -> str:
 
 
 def _write_outputs(out: Path, state: dict, thread_id: str) -> None:
-    """Save what exists so far; later phases add brief.json and brief.md here."""
+    """brief.json and brief.md (one MarketBrief, two formats), questions.md, and run.json
+    with the state behind the brief."""
     out.mkdir(parents=True, exist_ok=True)
 
     def dump(value: Any) -> Any:
@@ -280,6 +285,18 @@ def _write_outputs(out: Path, state: dict, thread_id: str) -> None:
         for qa in state.get("qa_log") or []
     ] or ["No questions: the request was clear."]
     (out / "questions.md").write_text("\n".join(qa_lines) + "\n", "utf-8")
+    brief = state.get("brief")
+    if brief is not None:
+        (out / "brief.json").write_text(brief.model_dump_json(indent=2), "utf-8")
+        (out / "brief.md").write_text(to_markdown(brief), "utf-8")
+
+
+def open_store(path: Path, stack: ExitStack) -> SqliteStore:
+    """A SQLite-backed Store, so preferences survive between separate CLI runs."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store = stack.enter_context(SqliteStore.from_conn_string(str(path)))
+    store.setup()  # Creates the tables on first use; a no-op afterwards.
+    return store
 
 
 def run_config(
@@ -306,7 +323,11 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
     parser.add_argument("--answers", help="JSON list (or file) of resume values, one per pause.")
     parser.add_argument("--auto-approve", action="store_true", help="Skip the plan review.")
     parser.add_argument("--user-id", default="local", help="Key for saved preferences.")
-    parser.add_argument("--out", type=Path, help="Folder to save run.json and questions.md.")
+    parser.add_argument("--out", type=Path, help="Folder for brief.json, brief.md and more.")
+    parser.add_argument(
+        "--memory", type=Path, default=Path(MEMORY_PATH), help="SQLite file for preferences."
+    )
+    parser.add_argument("--no-memory", action="store_true", help="Do not read or save them.")
     args = parser.parse_args(argv)
 
     load_env()
@@ -322,14 +343,20 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
         return 2
 
     settings = validate_env()
-    graph = build_graph()
-    thread_id = uuid.uuid4().hex
-    print(f"Request: {args.request}\nThread:  {thread_id}")
+    with ExitStack() as stack:
+        store = None if args.no_memory else open_store(args.memory, stack)
+        graph = build_graph(store=store)
+        thread_id = uuid.uuid4().hex
+        print(f"Request: {args.request}\nThread:  {thread_id}")
 
-    # One jobs-API client per run: its call counter is this run's budget.
-    with AdzunaClient(
-        settings.adzuna_app_id, settings.adzuna_app_key, max_calls=settings.max_api_calls_per_run
-    ) as client:
+        # One jobs-API client per run: its call counter is this run's budget.
+        client = stack.enter_context(
+            AdzunaClient(
+                settings.adzuna_app_id,
+                settings.adzuna_app_key,
+                max_calls=settings.max_api_calls_per_run,
+            )
+        )
         config = run_config(thread_id, settings, client=client, auto_approve=args.auto_approve)
         pending = run_until_pause(
             graph, {"raw_request": args.request, "user_id": args.user_id}, config
@@ -337,14 +364,20 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
         while pending:
             resume = respond(pending[0].value, scripted, input_fn)
             pending = run_until_pause(graph, Command(resume=resume), config)  # Same thread.
-        http_calls = client.calls_made
 
-    state = graph.get_state(config).values
-    print(summarise(state, thread_id))
-    print(f"Jobs API HTTP requests this run: {http_calls} (cache hits are free)")
+        state = graph.get_state(config).values
+        print(summarise(state, thread_id))
+        print(f"Jobs API HTTP requests this run: {client.calls_made} (cache hits are free)")
+        if store is not None:
+            saved = store.get(namespace(args.user_id), PREFERENCES_KEY)
+            remembered = dict(saved.value) if saved else "none"
+            print(f"Saved preferences for user {args.user_id!r}: {remembered}")
+    brief = state.get("brief")
+    if brief is not None:
+        print("\n" + to_markdown(brief))
     if args.out:
         _write_outputs(args.out, state, thread_id)
-        print(f"\nSaved run.json and questions.md to {args.out}")
+        print(f"Saved brief.json, brief.md, questions.md and run.json to {args.out}")
     return 0
 
 

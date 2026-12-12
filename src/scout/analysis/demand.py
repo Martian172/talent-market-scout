@@ -34,6 +34,12 @@ def recency_shares(postings: Iterable[Posting], now: datetime) -> Recency:
     return Recency(share(7), share(14), within_30, 1 - within_30)
 
 
+def share_older_than(postings: Iterable[Posting], now: datetime, days: int) -> float:
+    """Share of postings created more than `days` days before now."""
+    ages = [now - p.created for p in postings]
+    return sum(1 for age in ages if age > timedelta(days=days)) / len(ages) if ages else 0.0
+
+
 def _employer_key(name: str | None) -> str:
     """Case and spacing do not make a different employer."""
     return " ".join((name or "").casefold().split())

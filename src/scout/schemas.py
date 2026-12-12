@@ -276,6 +276,12 @@ class MarketStats(BaseModel):
     share_older_than_30_days: float = Field(
         default=0, ge=0, le=1, description="Share posted more than 30 days ago."
     )
+    share_stale: float = Field(
+        default=0,
+        ge=0,
+        le=1,
+        description="Share posted more than STALE_DAYS (21) days ago: roles staying open.",
+    )
     distinct_employers: int = Field(ge=0, description="Number of different employers.")
     top_employers: list[EmployerCount] = Field(
         default_factory=list, description="Top employers by posting count."
@@ -361,6 +367,47 @@ class RunNotes(BaseModel):
     errors: list[str] = Field(
         default_factory=list, description="API or LLM failures met during the run."
     )
+
+
+class DraftFinding(BaseModel):
+    """The LLM's wording for one insight the code prepared."""
+
+    key: str = Field(description="The insight key exactly as given, e.g. 'demand_volume'.")
+    finding: str = Field(min_length=1, description="One sentence, numbers copied from its facts.")
+
+
+class BriefDraft(BaseModel):
+    """The words of the brief, written by the LLM. Labels, confidence tags, evidence
+    counts, posting ids and the salary band are set by code, so they are not here."""
+
+    summary: str = Field(description="2-3 sentences on the market for this role and location.")
+    findings: list[DraftFinding] = Field(
+        default_factory=list, description="One sentence for each insight key given."
+    )
+    job_title: str = Field(min_length=1, description="Suggested job title for the ad.")
+    lead_skills: list[str] = Field(
+        default_factory=list,
+        max_length=6,
+        description="3-6 skills from the skill list given, most requested first.",
+    )
+    outlook_reason: str = Field(
+        min_length=1, description="One line explaining the outlook label from its signals."
+    )
+
+    @field_validator("summary")
+    @classmethod
+    def _two_or_three_sentences(cls, value: str) -> str:
+        sentences = count_sentences(value)
+        if not 2 <= sentences <= 3:
+            raise ValueError(f"summary must be 2-3 sentences, got {sentences}")
+        return value.strip()
+
+    @field_validator("outlook_reason")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        if "\n" in value.strip():
+            raise ValueError("the outlook reason must be one line")
+        return value.strip()
 
 
 class MarketBrief(BaseModel):

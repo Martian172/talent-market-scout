@@ -14,6 +14,7 @@ from scout.analysis.skills import keyword_skills
 from scout.nodes.assess import from_rules, rule_findings
 from scout.schemas import (
     BatchAnalysis,
+    BriefDraft,
     ClarityAssessment,
     HiringRequest,
     PostingAnalysis,
@@ -93,6 +94,16 @@ class FakeLLM:
             with self._lock:
                 self._active -= 1
 
+    def write_brief(self, facts: str, feedback: str | None = None) -> BriefDraft:
+        """Wording with no numbers, so it always passes the number check."""
+        self.calls["write_brief"] += 1
+        return BriefDraft(
+            summary="Demand for this role is steady. Pay data is limited.",
+            job_title="Fake Title",
+            lead_skills=[],
+            outlook_reason="Based on the computed signals.",
+        )
+
 
 PATCHED = (
     "parse_request",
@@ -102,6 +113,7 @@ PATCHED = (
     "search_step",
     "broader_titles",
     "analyse_batch",
+    "write_brief",
 )
 
 

@@ -19,6 +19,7 @@ from scout.llm import structured_for, tool_model
 from scout.schemas import (
     AppliedAnswers,
     BatchAnalysis,
+    BriefDraft,
     BroaderTitles,
     ClarifyQuestion,
     ClarityAssessment,
@@ -129,3 +130,14 @@ def analyse_batch(role: str, items: list[dict]) -> BatchAnalysis:
         HumanMessage(f"Role: {role}\nPostings (JSON): {json.dumps(items, ensure_ascii=False)}"),
     ]
     return structured_for(BatchAnalysis, "batch").invoke(messages)
+
+
+def write_brief(facts: str, feedback: str | None = None) -> BriefDraft:
+    """The brief's wording from pre-computed facts. feedback names what was wrong with
+    the last draft, so a retry can fix it instead of repeating it."""
+    messages = [SystemMessage(prompts.WRITE_BRIEF), HumanMessage(facts)]
+    if feedback:
+        messages.append(
+            HumanMessage(f"Your last draft was rejected: {feedback} Write it again, fixed.")
+        )
+    return structured_for(BriefDraft).invoke(messages)

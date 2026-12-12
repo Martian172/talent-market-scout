@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from scout.analysis.demand import employer_counts, recency_shares
+from scout.analysis.demand import employer_counts, recency_shares, share_older_than
 from scout.analysis.salary import salary_stats
 from scout.analysis.skills import count_skills
+from scout.config import STALE_DAYS
 from scout.schemas import MarketStats, PostingAnalysis
 from scout.state import ScoutState
 from scout.tools.adzuna import currency_for
@@ -54,7 +55,8 @@ def aggregate(state: ScoutState) -> dict:
         salary = result.stats
         notes += result.notes
 
-    recency = recency_shares(relevant, datetime.now(UTC))
+    now = datetime.now(UTC)
+    recency = recency_shares(relevant, now)
     distinct, top = employer_counts(relevant)
     skills = count_skills(
         {p.id: answers[p.id].skills if p.id in answers else [] for p in relevant},
@@ -67,6 +69,7 @@ def aggregate(state: ScoutState) -> dict:
         share_last_14_days=recency.last_14_days,
         share_last_30_days=recency.last_30_days,
         share_older_than_30_days=recency.older_than_30_days,
+        share_stale=share_older_than(relevant, now, STALE_DAYS),
         distinct_employers=distinct,
         top_employers=top,
         salary=salary,

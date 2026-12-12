@@ -151,11 +151,43 @@ For each posting:
 - skills: the tools, technologies and skills the text explicitly asks for, as short names
   ("SQL", "Power BI", "stakeholder management"). Only what the text states. Do not guess
   skills that are usual for the role, and leave the list empty if none are stated.
-- relevant: true if the posting is really for the requested role (a more senior or junior
-  version still counts); false if it is a different job that only shares words with it.
+- relevant: judge mainly by the title. True if the title is the requested role, a more
+  senior or junior version of it, or a specialised kind of it ("Senior Data Analyst",
+  "Data Management Analyst"). False only when the title or text clearly shows a
+  different job that merely shares words with it ("Data Engineer", "Data Entry
+  Operator"). The description is a short snippet that often only describes the company:
+  a snippet that says nothing about the work is not a reason for false. When unsure,
+  true.
 
 Rules: return every posting once. Do not add postings. Do not compute counts or salaries.
 
-Example: role "Data Analyst", posting "MIS Executive: maintain Excel trackers, VLOOKUP"
--> skills ["Excel", "VLOOKUP"], relevant false (an MIS executive role, not data analysis).
+Examples, role "Data Analyst":
+- "Data Analyst: About us, we are a leading IT company founded in 2012..." -> skills [],
+  relevant true (the title is the role; the snippet is only about the company).
+- "MIS Executive: maintain Excel trackers, VLOOKUP" -> skills ["Excel", "VLOOKUP"],
+  relevant false (an MIS executive role, not data analysis).
+"""
+
+WRITE_BRIEF = """\
+You write a hiring market brief for a recruiter, and fill in BriefDraft. Every number has
+already been computed; your job is the wording.
+
+You get: the role and place, the hiring outlook label with the signals behind it, the
+insights to write (each with a key and its facts), the skills found, and run notes.
+
+Write:
+- summary: 2-3 plain sentences on this market: how much demand, what pay looks like (or
+  that too few postings disclose pay), and the outlook. Mention thin evidence if the run
+  notes say the search came back short.
+- findings: one sentence per insight key, using that insight's facts. Copy the key
+  exactly.
+- job_title: the title to advertise, based on the role (plain, no seniority unless the
+  request asked for one).
+- lead_skills: 3-6 skills from the skills list, most requested first. Fewer if the list
+  is shorter. Never a skill that is not in the list.
+- outlook_reason: one line saying why the label fits, from its signals.
+
+Rules: use only numbers that appear in the facts or signals, written exactly as there
+(for example "1,275,000" and "34%"); never round, convert or compute a new number. Do not
+add facts that are not given. Do not change the outlook label.
 """

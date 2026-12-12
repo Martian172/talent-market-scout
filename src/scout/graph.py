@@ -11,7 +11,7 @@
                                               +-> analyse: route_to_batches
                                                   +-> Send(analyse_batch) x N  (in parallel)
                                                   +-> aggregate  (no postings to read)
-             analyse_batch -> aggregate -> END   (the brief is added in Phase 7)
+             analyse_batch -> aggregate -> write_brief -> save_memory -> END
 
 Routing lives in the graph as conditional edges, not inside nodes, so the decisions are
 visible in the graph picture and testable on their own.
@@ -43,7 +43,9 @@ from scout.nodes.coverage import coverage, search_blocked
 from scout.nodes.intake import intake
 from scout.nodes.plan import plan
 from scout.nodes.review_plan import review_plan
+from scout.nodes.save_memory import save_memory
 from scout.nodes.search_agent import TOOLS, search_agent
+from scout.nodes.write_brief import write_brief
 from scout.state import CHECKPOINT_ALLOWLIST, ScoutState
 
 
@@ -149,6 +151,8 @@ def build_graph(
     builder.add_node("broaden", broaden)
     builder.add_node("analyse_batch", analyse_batch)
     builder.add_node("aggregate", aggregate)
+    builder.add_node("write_brief", write_brief)
+    builder.add_node("save_memory", save_memory)
 
     builder.add_edge(START, "intake")
     builder.add_edge("intake", "assess")
@@ -165,6 +169,8 @@ def build_graph(
     )
     builder.add_edge("broaden", "search_agent")
     builder.add_edge("analyse_batch", "aggregate")
-    builder.add_edge("aggregate", END)
+    builder.add_edge("aggregate", "write_brief")
+    builder.add_edge("write_brief", "save_memory")
+    builder.add_edge("save_memory", END)
 
     return builder.compile(checkpointer=checkpointer or make_checkpointer(), store=store)
