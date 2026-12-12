@@ -23,9 +23,8 @@ import traceback
 import uuid
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Any
 
-from scout.cli import _kind, _write_outputs, run_config, run_request
+from scout.cli import _write_outputs, keyword_answers, run_config, run_request
 from scout.config import load_env, validate_env
 from scout.graph import build_graph
 from scout.tools.adzuna import AdzunaClient
@@ -43,25 +42,6 @@ REQUESTS: dict[str, list[tuple[str, str]]] = {
     # Insist on Nigeria, which Adzuna does not cover: the brief must explain the gap.
     "Nurse, Lagos": [("country", "Lagos, Nigeria"), ("lagos", "Lagos, Nigeria")],
 }
-
-
-def answerer(script: list[tuple[str, str]], log: list[str]):
-    """A resume function for run_request: clarify answers from the script, plan review
-    approved (normally skipped by auto-approve), anything else empty."""
-
-    def answer(payload: Any) -> Any:
-        if _kind(payload) == "clarify":
-            answers = []
-            for question in payload["questions"]:
-                reply = next((a for key, a in script if key in question.casefold()), "")
-                log.append(f"Q: {question} -> {reply or '(default)'}")
-                answers.append(reply)
-            return {"answers": answers}
-        if _kind(payload) == "plan_review":
-            return {"action": "approve"}
-        return ""
-
-    return answer
 
 
 def slug(text: str) -> str:
@@ -93,7 +73,9 @@ def run_one(request: str, script: list[tuple[str, str]], settings) -> dict:
             )
             thread_id = uuid.uuid4().hex
             config = run_config(thread_id, settings, client=client, auto_approve=True)
-            result = run_request(build_graph(), request, config, answerer(script, log), show=False)
+            result = run_request(
+                build_graph(), request, config, keyword_answers(script, log), show=False
+            )
             _write_outputs(OUT / slug(request), result.state, thread_id)
         brief = result.state.get("brief")
         errors = list(result.state.get("errors") or [])

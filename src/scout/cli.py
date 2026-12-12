@@ -100,6 +100,28 @@ def respond(payload: Any, scripted: list[Any], input_fn: InputFn = input) -> Any
     return _ask("> ", input_fn) or ""
 
 
+def keyword_answers(script: list[tuple[str, str]], log: list[str] | None = None):
+    """A resume function for run_request that answers without a person: each clarify
+    question gets the answer of the first keyword found in it (the LLM words the
+    questions, so exact matching would be fragile), or "" to take its default. A plan
+    review is approved. Used by scripts/smoke.py and scripts/make_samples.py."""
+
+    def answer(payload: Any) -> Any:
+        if _kind(payload) == "clarify":
+            answers = []
+            for question in payload["questions"]:
+                reply = next((a for key, a in script if key in question.casefold()), "")
+                if log is not None:
+                    log.append(f"Q: {question} -> {reply or '(default)'}")
+                answers.append(reply)
+            return {"answers": answers}
+        if _kind(payload) == "plan_review":
+            return {"action": "approve"}
+        return ""
+
+    return answer
+
+
 def _kind(payload: Any) -> str:
     return payload.get("kind", "unknown") if isinstance(payload, dict) else "unknown"
 
@@ -315,7 +337,7 @@ def _write_outputs(out: Path, state: dict, thread_id: str) -> None:
         f"- Round {qa.round}: {qa.question}\n  - Answer: {qa.answer}"
         + (" (default applied)" if qa.used_default else "")
         for qa in state.get("qa_log") or []
-    ] or ["No questions: the request was clear."]
+    ] or ["No clarifying questions were needed."]
     (out / "questions.md").write_text("\n".join(qa_lines) + "\n", "utf-8")
     brief = state.get("brief")
     if brief is not None:

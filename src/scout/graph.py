@@ -131,11 +131,9 @@ def make_checkpointer() -> MemorySaver:
     return MemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_ALLOWLIST))
 
 
-def build_graph(
-    checkpointer: BaseCheckpointSaver | None = None, store: BaseStore | None = None
-) -> CompiledStateGraph:
-    """Compile the graph. A checkpointer is always attached: without one, interrupt()
-    could not pause and a run could not resume on its thread_id."""
+def graph_builder() -> StateGraph:
+    """The nodes and edges, not yet compiled. build_graph adds the checkpointer and Store;
+    LangGraph Studio (scout.studio) compiles it bare, because the server brings its own."""
     builder = StateGraph(ScoutState)
     builder.add_node("intake", intake)
     builder.add_node("assess", assess)
@@ -172,4 +170,12 @@ def build_graph(
     builder.add_edge("write_brief", "save_memory")
     builder.add_edge("save_memory", END)
 
-    return builder.compile(checkpointer=checkpointer or make_checkpointer(), store=store)
+    return builder
+
+
+def build_graph(
+    checkpointer: BaseCheckpointSaver | None = None, store: BaseStore | None = None
+) -> CompiledStateGraph:
+    """Compile the graph. A checkpointer is always attached: without one, interrupt()
+    could not pause and a run could not resume on its thread_id."""
+    return graph_builder().compile(checkpointer=checkpointer or make_checkpointer(), store=store)

@@ -1,0 +1,179 @@
+{
+  "role": "Data Analyst",
+  "location": "Bangalore",
+  "generated_at": "2026-12-12T21:01:31.831877Z",
+  "summary": "In Bangalore, there are 63 relevant Data Analyst postings from 55 employers, showing solid demand. Median annual pay is INR 1,275,000, with the middle 50% ranging from INR 1,100,000 to INR 1,562,500, and only 10% of postings disclose pay. The outlook is Competitive, with 55 employers hiring and 69% of recent postings appearing in the last 14 days.",
+  "insights": [
+    {
+      "dimension": "demand",
+      "finding": "demand_volume: 63 relevant postings from 55 employers, with 33% posted in the last 7 days, 68% in the last 14 days, and 98% in the last 30 days.",
+      "confidence": "High",
+      "evidence_count": 63,
+      "posting_ids": [
+        "5969568911",
+        "5983734064",
+        "5989783492",
+        "5987239980",
+        "5972370915",
+        "5982300432",
+        "5964774530",
+        "6000805227",
+        "6001461608",
+        "5972408749",
+        "5979238099",
+        "5995666089",
+        "6000804540",
+        "5996767200",
+        "5987233012",
+        "5988869393",
+        "5996252513",
+        "5997996462",
+        "5991319463",
+        "5986177203",
+        "5970531286",
+        "5994548741",
+        "5973111570",
+        "5990723811",
+        "5987462482",
+        "5964494066",
+        "5983333533",
+        "6000805333",
+        "5975254354",
+        "5963084588",
+        "5963463980",
+        "5964782207",
+        "5988869388",
+        "5993508417",
+        "6001429083",
+        "5967974292",
+        "5996926719",
+        "5993596793",
+        "5972595057",
+        "5970562569",
+        "5987835937",
+        "5986479610",
+        "5989786317",
+        "5993356835",
+        "5996255177",
+        "5988271203",
+        "5984919007",
+        "5985833675",
+        "5965395340",
+        "5989807319",
+        "5994272064",
+        "5996267978",
+        "5999171090",
+        "5983333916",
+        "5998119869",
+        "5989225267",
+        "5989815714",
+        "5990446853",
+        "5979867013",
+        "5964769841",
+        "5978634946",
+        "5966103129",
+        "5992075787"
+      ]
+    },
+    {
+      "dimension": "demand",
+      "finding": "top_employers: the most active employers are Eurofins GSC IT DC with 3 postings, BlackRock with 2 postings, Euromonitor with 2 postings, HyrHub with 2 postings, and JPMorganChase with 2 postings.",
+      "confidence": "Medium",
+      "evidence_count": 11,
+      "posting_ids": [
+        "5969568911",
+        "5988869393",
+        "5988869388",
+        "5996267978",
+        "5999171090",
+        "5986177203",
+        "5993356835",
+        "5964494066",
+        "5963084588",
+        "5986479610",
+        "5978634946"
+      ]
+    },
+    {
+      "dimension": "compensation",
+      "finding": "pay: median annual pay is INR 1,275,000, the middle 50% range is INR 1,100,000 to INR 1,562,500, based on 6 disclosed salaries, and 10% of postings disclose pay.",
+      "confidence": "Low",
+      "evidence_count": 6,
+      "posting_ids": [
+        "5987233012",
+        "5997996462",
+        "5964494066",
+        "5963084588",
+        "5967974292",
+        "5993596793"
+      ]
+    },
+    {
+      "dimension": "skills",
+      "finding": "top_skill: SQL is asked for in 6 of 63 postings (10%).",
+      "confidence": "Low",
+      "evidence_count": 6,
+      "posting_ids": [
+        "5983734064",
+        "6000805227",
+        "5996767200",
+        "5993596793",
+        "5998119869",
+        "5979867013"
+      ]
+    },
+    {
+      "dimension": "skills",
+      "finding": "second_skill: Python is asked for in 3 of 63 postings (5%).",
+      "confidence": "Low",
+      "evidence_count": 3,
+      "posting_ids": [
+        "6000805227",
+        "5993596793",
+        "5998119869"
+      ]
+    },
+    {
+      "dimension": "skills",
+      "finding": "third_skill: Power BI is asked for in 2 of 63 postings (3%).",
+      "confidence": "Low",
+      "evidence_count": 2,
+      "posting_ids": [
+        "5983734064",
+        "5996767200"
+      ]
+    }
+  ],
+  "recommendations": {
+    "job_title": "Data Analyst",
+    "salary_band": {
+      "currency": "INR",
+      "period": "annual",
+      "low": 1100000.0,
+      "high": 1562500.0
+    },
+    "lead_skills": [
+      "SQL",
+      "Python",
+      "Power BI",
+      "Spark",
+      "AWS",
+      "Azure"
+    ]
+  },
+  "hiring_outlook": {
+    "label": "Competitive",
+    "reason": "Competitive outlook because 55 employers are hiring and 69% of the last 30 days' postings are from the last 14 days."
+  },
+  "run_notes": {
+    "questions_and_answers": [],
+    "postings_fetched": 150,
+    "postings_analysed": 63,
+    "retries_used": 0,
+    "assumptions": [
+      "Currency not given; reporting pay in INR, the local currency for country 'in'.",
+      "The batch model judged 1 posting not to be this role; it is left out of the analysis."
+    ],
+    "errors": []
+  }
+}

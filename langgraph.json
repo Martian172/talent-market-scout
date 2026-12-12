@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "scout": "./src/scout/studio.py:graph"
+  },
+  "env": ".env"
+}

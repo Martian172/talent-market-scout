@@ -1,0 +1,291 @@
+{
+  "thread_id": "450d5722ee33499da19f8b1a923881ec",
+  "raw_request": "Data Analyst, Bangalore",
+  "request": {
+    "role": "Data Analyst",
+    "location": "Bangalore",
+    "country_code": "in",
+    "seniority": null,
+    "work_mode": null,
+    "currency": "INR",
+    "period": "annual"
+  },
+  "qa_log": [],
+  "search_plan": {
+    "title_variants": [
+      "data analyst",
+      "business data analyst",
+      "mis analyst"
+    ],
+    "where": "Bangalore",
+    "country_code": "in",
+    "max_days_old": 30,
+    "target_postings": 80,
+    "min_relevant": 30,
+    "seniority": null,
+    "broaden_level": 0,
+    "remote": false
+  },
+  "stats": {
+    "relevant_postings": 63,
+    "posting_ids": [
+      "5969568911",
+      "5983734064",
+      "5989783492",
+      "5987239980",
+      "5972370915",
+      "5982300432",
+      "5964774530",
+      "6000805227",
+      "6001461608",
+      "5972408749",
+      "5979238099",
+      "5995666089",
+      "6000804540",
+      "5996767200",
+      "5987233012",
+      "5988869393",
+      "5996252513",
+      "5997996462",
+      "5991319463",
+      "5986177203",
+      "5970531286",
+      "5994548741",
+      "5973111570",
+      "5990723811",
+      "5987462482",
+      "5964494066",
+      "5983333533",
+      "6000805333",
+      "5975254354",
+      "5963084588",
+      "5963463980",
+      "5964782207",
+      "5988869388",
+      "5993508417",
+      "6001429083",
+      "5967974292",
+      "5996926719",
+      "5993596793",
+      "5972595057",
+      "5970562569",
+      "5987835937",
+      "5986479610",
+      "5989786317",
+      "5993356835",
+      "5996255177",
+      "5988271203",
+      "5984919007",
+      "5985833675",
+      "5965395340",
+      "5989807319",
+      "5994272064",
+      "5996267978",
+      "5999171090",
+      "5983333916",
+      "5998119869",
+      "5989225267",
+      "5989815714",
+      "5990446853",
+      "5979867013",
+      "5964769841",
+      "5978634946",
+      "5966103129",
+      "5992075787"
+    ],
+    "share_last_7_days": 0.3333333333333333,
+    "share_last_14_days": 0.6825396825396826,
+    "share_last_30_days": 0.9841269841269841,
+    "share_older_than_30_days": 0.015873015873015928,
+    "share_stale": 0.25396825396825395,
+    "remote_posting_ids": [],
+    "remote_share": 0.0,
+    "distinct_employers": 55,
+    "top_employers": [
+      {
+        "name": "Eurofins GSC IT DC",
+        "count": 3,
+        "posting_ids": [
+          "5969568911",
+          "5988869393",
+          "5988869388"
+        ]
+      },
+      {
+        "name": "BlackRock",
+        "count": 2,
+        "posting_ids": [
+          "5996267978",
+          "5999171090"
+        ]
+      },
+      {
+        "name": "Euromonitor",
+        "count": 2,
+        "posting_ids": [
+          "5986177203",
+          "5993356835"
+        ]
+      },
+      {
+        "name": "HyrHub",
+        "count": 2,
+        "posting_ids": [
+          "5964494066",
+          "5963084588"
+        ]
+      },
+      {
+        "name": "JPMorganChase",
+        "count": 2,
+        "posting_ids": [
+          "5986479610",
+          "5978634946"
+        ]
+      }
+    ],
+    "salary": {
+      "currency": "INR",
+      "period": "annual",
+      "median": 1275000.0,
+      "p25": 1100000.0,
+      "p75": 1562500.0,
+      "disclosed_count": 6,
+      "disclosure_share": 0.09523809523809523,
+      "outliers_removed": 0,
+      "excluded_predicted": 0,
+      "excluded_unusable": 0,
+      "source_currency": "INR",
+      "fx_rate": 1.0,
+      "fx_rates_as_of": "2026-12-11",
+      "posting_ids": [
+        "5987233012",
+        "5997996462",
+        "5964494066",
+        "5963084588",
+        "5967974292",
+        "5993596793"
+      ]
+    },
+    "skills": [
+      {
+        "skill": "SQL",
+        "count": 6,
+        "share": 0.09523809523809523,
+        "posting_ids": [
+          "5983734064",
+          "6000805227",
+          "5996767200",
+          "5993596793",
+          "5998119869",
+          "5979867013"
+        ]
+      },
+      {
+        "skill": "Python",
+        "count": 3,
+        "share": 0.047619047619047616,
+        "posting_ids": [
+          "6000805227",
+          "5993596793",
+          "5998119869"
+        ]
+      },
+      {
+        "skill": "Power BI",
+        "count": 2,
+        "share": 0.031746031746031744,
+        "posting_ids": [
+          "5983734064",
+          "5996767200"
+        ]
+      },
+      {
+        "skill": "Spark",
+        "count": 2,
+        "share": 0.031746031746031744,
+        "posting_ids": [
+          "6000805227",
+          "5998119869"
+        ]
+      },
+      {
+        "skill": "AWS",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5998119869"
+        ]
+      },
+      {
+        "skill": "Azure",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5967974292"
+        ]
+      },
+      {
+        "skill": "DAX",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5983734064"
+        ]
+      },
+      {
+        "skill": "PL/SQL",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "6000805227"
+        ]
+      },
+      {
+        "skill": "Power Query",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5983734064"
+        ]
+      },
+      {
+        "skill": "Salesforce",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5996255177"
+        ]
+      },
+      {
+        "skill": "SAS",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "6000805227"
+        ]
+      },
+      {
+        "skill": "UPI",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5964774530"
+        ]
+      },
+      {
+        "skill": "Workday",
+        "count": 1,
+        "share": 0.015873015873015872,
+        "posting_ids": [
+          "5983333916"
+        ]
+      }
+    ]
+  },
+  "assumptions": [
+    "Currency not given; reporting pay in INR, the local currency for country 'in'.",
+    "The batch model judged 1 posting not to be this role; it is left out of the analysis."
+  ],
+  "errors": []
+}

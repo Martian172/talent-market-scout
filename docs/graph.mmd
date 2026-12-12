@@ -1,0 +1,49 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	intake(intake)
+	assess(assess)
+	ask_user(ask_user)
+	apply_answers(apply_answers)
+	plan(plan)
+	review_plan(review_plan)
+	search_agent(search_agent)
+	tools(tools<hr/><small><em>__tools = search_jobs</em></small>)
+	collect(collect)
+	coverage(coverage)
+	broaden(broaden)
+	analyse(analyse)
+	analyse_batch(analyse_batch)
+	aggregate(aggregate)
+	write_brief(write_brief)
+	save_memory(save_memory)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> intake;
+	aggregate --> write_brief;
+	analyse -.-> aggregate;
+	analyse -.-> analyse_batch;
+	analyse_batch --> aggregate;
+	apply_answers -.-> ask_user;
+	apply_answers -.-> plan;
+	ask_user --> apply_answers;
+	assess -.-> ask_user;
+	assess -.-> plan;
+	broaden --> search_agent;
+	collect --> search_agent;
+	coverage -.-> analyse;
+	coverage -.-> broaden;
+	intake --> assess;
+	plan --> review_plan;
+	review_plan --> search_agent;
+	search_agent -.-> coverage;
+	search_agent -.-> tools;
+	tools --> collect;
+	write_brief --> save_memory;
+	save_memory --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
