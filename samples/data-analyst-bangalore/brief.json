@@ -1,14 +1,14 @@
 {
   "role": "Data Analyst",
   "location": "Bangalore",
-  "generated_at": "2026-12-12T21:01:31.831877Z",
-  "summary": "In Bangalore, there are 63 relevant Data Analyst postings from 55 employers, showing solid demand. Median annual pay is INR 1,275,000, with the middle 50% ranging from INR 1,100,000 to INR 1,562,500, and only 10% of postings disclose pay. The outlook is Competitive, with 55 employers hiring and 69% of recent postings appearing in the last 14 days.",
+  "generated_at": "2026-12-12T21:11:31.468175Z",
+  "summary": "There are 62 relevant postings from 54 employers for this market in Bangalore. Pay is disclosed in 6 of 62 postings with a median annual pay of INR 1,275,000. The hiring outlook is competitive.",
   "insights": [
     {
       "dimension": "demand",
-      "finding": "demand_volume: 63 relevant postings from 55 employers, with 33% posted in the last 7 days, 68% in the last 14 days, and 98% in the last 30 days.",
+      "finding": "There are 62 relevant postings from 54 employers, with 32% posted in the last 7 days, 68% in the last 14 days, and 98% in the last 30 days.",
       "confidence": "High",
-      "evidence_count": 63,
+      "evidence_count": 62,
       "posting_ids": [
         "5969568911",
         "5983734064",
@@ -64,7 +64,6 @@
         "5996267978",
         "5999171090",
         "5983333916",
-        "5998119869",
         "5989225267",
         "5989815714",
         "5990446853",
@@ -77,7 +76,7 @@
     },
     {
       "dimension": "demand",
-      "finding": "top_employers: the most active employers are Eurofins GSC IT DC with 3 postings, BlackRock with 2 postings, Euromonitor with 2 postings, HyrHub with 2 postings, and JPMorganChase with 2 postings.",
+      "finding": "The most active employers are Eurofins GSC IT DC with 3 postings, and BlackRock, Euromonitor, HyrHub, and JPMorganChase each with 2 postings.",
       "confidence": "Medium",
       "evidence_count": 11,
       "posting_ids": [
@@ -96,7 +95,7 @@
     },
     {
       "dimension": "compensation",
-      "finding": "pay: median annual pay is INR 1,275,000, the middle 50% range is INR 1,100,000 to INR 1,562,500, based on 6 disclosed salaries, and 10% of postings disclose pay.",
+      "finding": "The median annual pay is INR 1,275,000, with the middle 50% ranging from INR 1,100,000 to INR 1,562,500 a year based on 6 disclosed salaries, meaning 6 of 62 postings disclose pay.",
       "confidence": "Low",
       "evidence_count": 6,
       "posting_ids": [
@@ -110,37 +109,35 @@
     },
     {
       "dimension": "skills",
-      "finding": "top_skill: SQL is asked for in 6 of 63 postings (10%).",
+      "finding": "SQL is asked for in 5 of 62 postings.",
       "confidence": "Low",
-      "evidence_count": 6,
+      "evidence_count": 5,
       "posting_ids": [
         "5983734064",
         "6000805227",
         "5996767200",
         "5993596793",
-        "5998119869",
         "5979867013"
       ]
     },
     {
       "dimension": "skills",
-      "finding": "second_skill: Python is asked for in 3 of 63 postings (5%).",
-      "confidence": "Low",
-      "evidence_count": 3,
-      "posting_ids": [
-        "6000805227",
-        "5993596793",
-        "5998119869"
-      ]
-    },
-    {
-      "dimension": "skills",
-      "finding": "third_skill: Power BI is asked for in 2 of 63 postings (3%).",
+      "finding": "Power BI is asked for in 2 of 62 postings.",
       "confidence": "Low",
       "evidence_count": 2,
       "posting_ids": [
         "5983734064",
         "5996767200"
+      ]
+    },
+    {
+      "dimension": "skills",
+      "finding": "Python is asked for in 2 of 62 postings.",
+      "confidence": "Low",
+      "evidence_count": 2,
+      "posting_ids": [
+        "6000805227",
+        "5993596793"
       ]
     }
   ],
@@ -154,25 +151,22 @@
     },
     "lead_skills": [
       "SQL",
-      "Python",
       "Power BI",
-      "Spark",
-      "AWS",
-      "Azure"
+      "Python"
     ]
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Competitive outlook because 55 employers are hiring and 69% of the last 30 days' postings are from the last 14 days."
+    "reason": "54 employers are hiring, and of the postings from the last 30 days, 69% were posted in the last 14 days."
   },
   "run_notes": {
     "questions_and_answers": [],
-    "postings_fetched": 150,
-    "postings_analysed": 63,
+    "postings_fetched": 158,
+    "postings_analysed": 62,
     "retries_used": 0,
     "assumptions": [
       "Currency not given; reporting pay in INR, the local currency for country 'in'.",
-      "The batch model judged 1 posting not to be this role; it is left out of the analysis."
+      "The batch model judged 2 postings not to be this role; they are left out of the analysis."
     ],
     "errors": []
   }

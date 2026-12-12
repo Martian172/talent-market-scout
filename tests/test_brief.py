@@ -18,8 +18,10 @@ from scout.nodes.write_brief import (
     check_draft,
     check_text,
     facts_text,
+    lead_skills,
     numbers_in,
     rule_draft,
+    without_key,
     write_brief,
 )
 from scout.render import to_markdown
@@ -523,3 +525,52 @@ def test_the_graph_ends_with_a_valid_brief(fake: FakeLLM) -> None:
     assert brief.run_notes.postings_analysed == snapshot.values["stats"].relevant_postings
     assert brief.recommendations.salary_band.currency == "INR"
     assert "## Hiring outlook" in to_markdown(brief)
+
+
+# --- Fixes from the final audit -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("finding", "key", "expected"),
+    [
+        (
+            "top_skill: SQL is asked for in 6 of 61 postings.",
+            "top_skill",
+            "SQL is asked for in 6 of 61 postings.",
+        ),
+        ("demand_volume - there are 61 postings.", "demand_volume", "There are 61 postings."),
+        (
+            "SQL is asked for in 6 of 61 postings.",
+            "top_skill",
+            "SQL is asked for in 6 of 61 postings.",
+        ),
+    ],
+)
+def test_a_copied_insight_key_is_removed(finding: str, key: str, expected: str) -> None:
+    assert without_key(finding, key) == expected
+
+
+def test_the_brief_never_shows_an_insight_key(monkeypatch) -> None:
+    findings = [DraftFinding(key="pay", finding="pay: Median annual pay is INR 1,275,000.")]
+    monkeypatch.setattr(llm_calls, "write_brief", lambda facts, fb=None: draft(findings=findings))
+    brief = write_brief(brief_state(market(pay=PAY, skills=SKILLS)))["brief"]
+    pay = next(i for i in brief.insights if i.dimension == "compensation")
+    assert pay.finding == "Median annual pay is INR 1,275,000."
+
+
+def test_a_skill_from_one_posting_never_leads_the_ad() -> None:
+    skills = [
+        *SKILLS,
+        SkillCount(skill="AWS", count=1, share=1 / 61, posting_ids=["p9"]),
+    ]
+    stats = market(skills=skills)
+    assert "AWS" not in lead_skills(["AWS", "SQL"], stats)
+    assert lead_skills(["AWS", "SQL"], stats)[0] == "SQL"
+
+
+def test_pay_facts_explain_an_outlier_gap() -> None:
+    pay = PAY.model_copy(update={"outliers_removed": 1, "disclosed_count": 7})
+    found = candidates(market(pay=pay), thin_search=False)
+    facts = "; ".join(next(c for c in found if c.key == "pay").facts)
+    assert "6 disclosed salaries (1 outlier removed)" in facts
+    assert "7 of 61 postings" in facts

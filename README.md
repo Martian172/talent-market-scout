@@ -120,6 +120,10 @@ python scripts/make_samples.py   # rewrites samples/ from live data
 python scripts/smoke.py          # 7 live edge-case requests, one line each
 ```
 
+The committed samples were made with `LLM_MODEL=google_genai:gemini-3.5-flash-lite`,
+because the default main model and Groq were out of free daily quota that day. The
+numbers come from Python either way; only the wording comes from the model.
+
 ### LangGraph Studio
 
 `langgraph.json` points to `src/scout/studio.py`, which compiles the same graph without

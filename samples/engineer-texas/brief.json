@@ -1,12 +1,12 @@
 {
-  "role": "Software Engineer",
+  "role": "Software engineer",
   "location": "Austin",
-  "generated_at": "2026-12-12T21:02:00.198411Z",
-  "summary": "There are 91 relevant postings from 48 employers, with 56% posted in the last 7 days, 77% in the last 14 days, and 98% in the last 30 days. Median annual pay is USD 169,050, with the middle 50% ranging from USD 146,250 to USD 173,788, and 19% of postings disclose pay. Outlook is Competitive, with 48 employers hiring and 79% of the last 30 days' postings coming from the last 14 days.",
+  "generated_at": "2026-12-12T21:11:41.671257Z",
+  "summary": "There are 91 relevant postings from 48 employers in this market. Median annual pay is USD 169,050, with 17 of 91 postings disclosing pay. The overall hiring outlook is competitive.",
   "insights": [
     {
       "dimension": "demand",
-      "finding": "There are 91 relevant postings from 48 employers; 56% were posted in the last 7 days, 77% in the last 14 days, and 98% in the last 30 days.",
+      "finding": "There are 91 relevant postings from 48 employers, with 56% posted in the last 7 days, 77% in the last 14 days, and 98% in the last 30 days.",
       "confidence": "High",
       "evidence_count": 91,
       "posting_ids": [
@@ -152,7 +152,7 @@
     },
     {
       "dimension": "compensation",
-      "finding": "Median annual pay is USD 169,050, the middle 50% range is USD 146,250 to USD 173,788, based on 16 disclosed salaries, and 19% of postings disclose pay.",
+      "finding": "Median annual pay is USD 169,050 with the middle 50% ranging from USD 146,250 to USD 173,788 a year, based on 16 disclosed salaries with 1 outlier removed, and 17 of 91 postings disclosing pay.",
       "confidence": "Medium",
       "evidence_count": 16,
       "posting_ids": [
@@ -176,7 +176,7 @@
     },
     {
       "dimension": "skills",
-      "finding": "Python is asked for in 6 of 91 postings (7%).",
+      "finding": "Python is asked for in 6 of 91 postings.",
       "confidence": "Low",
       "evidence_count": 6,
       "posting_ids": [
@@ -190,7 +190,7 @@
     },
     {
       "dimension": "skills",
-      "finding": "C/C++ is asked for in 5 of 91 postings (5%).",
+      "finding": "C/C++ is asked for in 5 of 91 postings.",
       "confidence": "Low",
       "evidence_count": 5,
       "posting_ids": [
@@ -203,20 +203,20 @@
     },
     {
       "dimension": "skills",
-      "finding": "Java is asked for in 5 of 91 postings (5%).",
+      "finding": "Linux is asked for in 5 of 91 postings.",
       "confidence": "Low",
       "evidence_count": 5,
       "posting_ids": [
-        "5996234281",
-        "5991300544",
-        "5989972318",
-        "5998545109",
-        "5988264055"
+        "5994422570",
+        "5993735106",
+        "5989978241",
+        "5963697715",
+        "5970617214"
       ]
     }
   ],
   "recommendations": {
-    "job_title": "Software Engineer",
+    "job_title": "Software engineer",
     "salary_band": {
       "currency": "USD",
       "period": "annual",
@@ -226,24 +226,26 @@
     "lead_skills": [
       "Python",
       "C/C++",
+      "Linux",
       "Java",
-      "Linux"
+      "React",
+      "TypeScript"
     ]
   },
   "hiring_outlook": {
     "label": "Competitive",
-    "reason": "Competitive outlook is supported by 48 employers hiring and 79% of the last 30 days' postings coming from the last 14 days."
+    "reason": "48 employers are hiring; of the postings from the last 30 days, 79% were posted in the last 14 days"
   },
   "run_notes": {
     "questions_and_answers": [
       {
-        "question": "Which type of engineer are you looking for (e.g., software, civil, mechanical, electrical)?",
+        "question": "Which kind of engineer: software, civil, mechanical or electrical?",
         "answer": "software engineer",
         "used_default": false,
         "round": 1
       },
       {
-        "question": "Do you want positions across all of Texas or in a specific city such as Austin, Dallas, or Houston?",
+        "question": "All of Texas, or one city such as Austin, Dallas or Houston?",
         "answer": "Austin",
         "used_default": false,
         "round": 1

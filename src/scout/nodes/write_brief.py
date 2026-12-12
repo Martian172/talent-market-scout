@@ -22,7 +22,12 @@ from scout.analysis.confidence import (
     tag,
 )
 from scout.analysis.outlook import Outlook, outlook
-from scout.config import BRIEF_TOP_SKILL_INSIGHTS, LEAD_SKILLS_MAX, LEAD_SKILLS_MIN
+from scout.config import (
+    BRIEF_TOP_SKILL_INSIGHTS,
+    LEAD_SKILL_MIN_POSTINGS,
+    LEAD_SKILLS_MAX,
+    LEAD_SKILLS_MIN,
+)
 from scout.schemas import (
     BriefDraft,
     Confidence,
@@ -80,6 +85,13 @@ class Candidate:
 
 def _money(currency: str, value: float) -> str:
     return f"{currency} {value:,.0f}"
+
+
+def _after_outliers(pay) -> str:
+    """Why the salary count can be below the disclosed count: say it, so 16 salaries
+    beside "17 postings disclose pay" is not a contradiction."""
+    n = pay.outliers_removed
+    return f" ({n} outlier{'s' if n != 1 else ''} removed)" if n else ""
 
 
 def candidates(stats: MarketStats, *, thin_search: bool, remote: bool = False) -> list[Candidate]:
@@ -149,12 +161,13 @@ def candidates(stats: MarketStats, *, thin_search: bool, remote: bool = False) -
                 facts=[
                     f"median annual pay {median}",
                     f"middle 50% from {p25} to {p75} a year",
-                    f"based on {k} disclosed salaries; {pay.disclosure_share:.0%} of "
-                    "postings disclose pay",
+                    f"based on {k} disclosed salaries{_after_outliers(pay)}; "
+                    f"{pay.disclosed_count} of {n} postings ({pay.disclosure_share:.0%}) "
+                    "disclose pay",
                 ],
                 template=(
                     f"Median annual pay is {median}, with the middle 50% between {p25} and "
-                    f"{p75}, from {k} disclosed salaries."
+                    f"{p75}, from {k} disclosed salaries{_after_outliers(pay)}."
                 ),
                 confidence=pay_confidence(pay, thin_search=thin_search),
                 evidence_count=k,
@@ -327,9 +340,11 @@ def check_draft(
 def lead_skills(draft_skills: list[str], stats: MarketStats) -> list[str]:
     """The draft's picks that really are among the found skills, topped up with the most
     requested ones so the ad leads with 3-6 skills when there are that many."""
-    known = {s.skill.casefold(): s.skill for s in stats.skills}
+    # A skill seen in a single posting is an anecdote, not something to lead an ad with.
+    usable = [s for s in stats.skills if s.count >= LEAD_SKILL_MIN_POSTINGS]
+    known = {s.skill.casefold(): s.skill for s in usable}
     picked = list(dict.fromkeys(known[s.casefold()] for s in draft_skills if s.casefold() in known))
-    for skill in stats.skills:
+    for skill in usable:
         if len(picked) >= LEAD_SKILLS_MIN:
             break
         if skill.skill not in picked:
@@ -378,7 +393,7 @@ def assemble(
 ) -> MarketBrief:
     """The LLM's words on the code's numbers. A finding the draft skipped uses its template."""
     role, where = _names(state)
-    words = {f.key: f.finding for f in draft.findings}
+    words = {f.key: without_key(f.finding, f.key) for f in draft.findings}
     return MarketBrief(
         role=role,
         location=where,
@@ -402,6 +417,13 @@ def assemble(
         hiring_outlook=HiringOutlook(label=look.label, reason=draft.outlook_reason),
         run_notes=_run_notes(state, stats, errors),
     )
+
+
+def without_key(finding: str, key: str) -> str:
+    """The model sometimes copies the insight key it was given ("top_skill: SQL is...").
+    Keys are internal names, so drop one at the start and restore the capital."""
+    text = re.sub(rf"^\s*{re.escape(key)}\s*[:\-]\s*", "", finding, flags=re.IGNORECASE)
+    return text[:1].upper() + text[1:] if text else finding
 
 
 def _plain(name: str) -> str:

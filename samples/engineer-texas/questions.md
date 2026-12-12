@@ -2,7 +2,7 @@
 
 Request: Engineer, Texas
 
-- Round 1: Which type of engineer are you looking for (e.g., software, civil, mechanical, electrical)?
+- Round 1: Which kind of engineer: software, civil, mechanical or electrical?
   - Answer: software engineer
-- Round 1: Do you want positions across all of Texas or in a specific city such as Austin, Dallas, or Houston?
+- Round 1: All of Texas, or one city such as Austin, Dallas or Houston?
   - Answer: Austin

@@ -1,8 +1,8 @@
 {
-  "thread_id": "c96405dbf349495b94ab7001321ff38f",
+  "thread_id": "6add3b6aafda4d80a0bb52af28487ea5",
   "raw_request": "Engineer, Texas",
   "request": {
-    "role": "Software Engineer",
+    "role": "Software engineer",
     "location": "Austin",
     "country_code": "us",
     "seniority": null,
@@ -12,13 +12,13 @@
   },
   "qa_log": [
     {
-      "question": "Which type of engineer are you looking for (e.g., software, civil, mechanical, electrical)?",
+      "question": "Which kind of engineer: software, civil, mechanical or electrical?",
       "answer": "software engineer",
       "used_default": false,
       "round": 1
     },
     {
-      "question": "Do you want positions across all of Texas or in a specific city such as Austin, Dallas, or Houston?",
+      "question": "All of Texas, or one city such as Austin, Dallas or Houston?",
       "answer": "Austin",
       "used_default": false,
       "round": 1
@@ -27,8 +27,7 @@
   "search_plan": {
     "title_variants": [
       "software engineer",
-      "software developer",
-      "backend engineer"
+      "software developer"
     ],
     "where": "Austin",
     "country_code": "us",
@@ -287,18 +286,6 @@
         ]
       },
       {
-        "skill": "Java",
-        "count": 5,
-        "share": 0.054945054945054944,
-        "posting_ids": [
-          "5996234281",
-          "5991300544",
-          "5989972318",
-          "5998545109",
-          "5988264055"
-        ]
-      },
-      {
         "skill": "Linux",
         "count": 5,
         "share": 0.054945054945054944,
@@ -311,21 +298,14 @@
         ]
       },
       {
-        "skill": ".NET",
-        "count": 2,
-        "share": 0.02197802197802198,
+        "skill": "Java",
+        "count": 4,
+        "share": 0.04395604395604396,
         "posting_ids": [
-          "5971350147",
+          "5991300544",
+          "5989972318",
+          "5998545109",
           "5988264055"
-        ]
-      },
-      {
-        "skill": "GCP",
-        "count": 2,
-        "share": 0.02197802197802198,
-        "posting_ids": [
-          "5998555187",
-          "5998545109"
         ]
       },
       {
@@ -347,11 +327,27 @@
         ]
       },
       {
+        "skill": ".NET",
+        "count": 1,
+        "share": 0.01098901098901099,
+        "posting_ids": [
+          "5971350147"
+        ]
+      },
+      {
         "skill": ".NET Core",
         "count": 1,
         "share": 0.01098901098901099,
         "posting_ids": [
           "5971350147"
+        ]
+      },
+      {
+        "skill": "3GPP",
+        "count": 1,
+        "share": 0.01098901098901099,
+        "posting_ids": [
+          "5963697715"
         ]
       },
       {
@@ -387,15 +383,23 @@
         ]
       },
       {
-        "skill": "React JS",
+        "skill": "Machine Learning",
         "count": 1,
         "share": 0.01098901098901099,
         "posting_ids": [
-          "5988264055"
+          "5988076392"
         ]
       },
       {
-        "skill": "REST APIs",
+        "skill": "Razor Pages",
+        "count": 1,
+        "share": 0.01098901098901099,
+        "posting_ids": [
+          "5971350147"
+        ]
+      },
+      {
+        "skill": "React JS",
         "count": 1,
         "share": 0.01098901098901099,
         "posting_ids": [

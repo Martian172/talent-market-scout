@@ -1,36 +1,36 @@
 # Market brief: Data Analyst, Bangalore
 
-_Generated 2026-12-12 21:01 UTC_
+_Generated 2026-12-12 21:11 UTC_
 
 ## Summary
 
-In Bangalore, there are 63 relevant Data Analyst postings from 55 employers, showing solid demand. Median annual pay is INR 1,275,000, with the middle 50% ranging from INR 1,100,000 to INR 1,562,500, and only 10% of postings disclose pay. The outlook is Competitive, with 55 employers hiring and 69% of recent postings appearing in the last 14 days.
+There are 62 relevant postings from 54 employers for this market in Bangalore. Pay is disclosed in 6 of 62 postings with a median annual pay of INR 1,275,000. The hiring outlook is competitive.
 
 ## Insights
 
 | Dimension | Finding | Confidence | Evidence (postings) |
 | --- | --- | --- | --- |
-| Demand | demand_volume: 63 relevant postings from 55 employers, with 33% posted in the last 7 days, 68% in the last 14 days, and 98% in the last 30 days. | High | 63 |
-| Demand | top_employers: the most active employers are Eurofins GSC IT DC with 3 postings, BlackRock with 2 postings, Euromonitor with 2 postings, HyrHub with 2 postings, and JPMorganChase with 2 postings. | Medium | 11 |
-| Compensation | pay: median annual pay is INR 1,275,000, the middle 50% range is INR 1,100,000 to INR 1,562,500, based on 6 disclosed salaries, and 10% of postings disclose pay. | Low | 6 |
-| Skills | top_skill: SQL is asked for in 6 of 63 postings (10%). | Low | 6 |
-| Skills | second_skill: Python is asked for in 3 of 63 postings (5%). | Low | 3 |
-| Skills | third_skill: Power BI is asked for in 2 of 63 postings (3%). | Low | 2 |
+| Demand | There are 62 relevant postings from 54 employers, with 32% posted in the last 7 days, 68% in the last 14 days, and 98% in the last 30 days. | High | 62 |
+| Demand | The most active employers are Eurofins GSC IT DC with 3 postings, and BlackRock, Euromonitor, HyrHub, and JPMorganChase each with 2 postings. | Medium | 11 |
+| Compensation | The median annual pay is INR 1,275,000, with the middle 50% ranging from INR 1,100,000 to INR 1,562,500 a year based on 6 disclosed salaries, meaning 6 of 62 postings disclose pay. | Low | 6 |
+| Skills | SQL is asked for in 5 of 62 postings. | Low | 5 |
+| Skills | Power BI is asked for in 2 of 62 postings. | Low | 2 |
+| Skills | Python is asked for in 2 of 62 postings. | Low | 2 |
 
 ## Recommendations
 
 - **Job title:** Data Analyst
 - **Salary band:** INR 1,100,000 to 1,562,500 (annual, middle 50% of disclosed salaries)
-- **Lead skills:** SQL, Python, Power BI, Spark, AWS, Azure
+- **Lead skills:** SQL, Power BI, Python
 
 ## Hiring outlook
 
-**Competitive**: Competitive outlook because 55 employers are hiring and 69% of the last 30 days' postings are from the last 14 days.
+**Competitive**: 54 employers are hiring, and of the postings from the last 30 days, 69% were posted in the last 14 days.
 
 ## Run notes
 
-- Postings fetched: 150
-- Postings analysed: 63
+- Postings fetched: 158
+- Postings analysed: 62
 - Broadening retries used: 0
 
 ### Questions and answers
@@ -40,7 +40,7 @@ In Bangalore, there are 63 relevant Data Analyst postings from 55 employers, sho
 ### Assumptions
 
 - Currency not given; reporting pay in INR, the local currency for country 'in'.
-- The batch model judged 1 posting not to be this role; it is left out of the analysis.
+- The batch model judged 2 postings not to be this role; they are left out of the analysis.
 
 ### Errors
 

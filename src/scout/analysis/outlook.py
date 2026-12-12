@@ -61,8 +61,8 @@ def outlook(stats: MarketStats, *, retries_used: int, short_after_check: bool = 
     hard: list[str] = []
     if stale_share >= STALE_SHARE:
         hard.append(
-            f"{stale_share:.0%} of the last 30 days' postings are over {STALE_DAYS} days old, "
-            "so roles are staying open"
+            f"of the postings from the last 30 days, {stale_share:.0%} are over "
+            f"{STALE_DAYS} days old, so roles are staying open"
         )
     if n < NICHE_MAX_POSTINGS and retries_used > 0:
         hard.append(
@@ -80,16 +80,16 @@ def outlook(stats: MarketStats, *, retries_used: int, short_after_check: bool = 
             "Competitive",
             [
                 f"{stats.distinct_employers} employers are hiring",
-                f"{recent:.0%} of the last 30 days' postings are from the last "
-                f"{COMPETITIVE_RECENT_DAYS} days",
+                f"of the postings from the last 30 days, {recent:.0%} were posted in the "
+                f"last {COMPETITIVE_RECENT_DAYS} days",
             ],
         )
     return Outlook(
         "Favourable",
         [
             f"{stats.distinct_employers} employers are hiring",
-            f"{recent:.0%} of the last 30 days' postings are from the last "
-            f"{COMPETITIVE_RECENT_DAYS} days",
+            f"of the postings from the last 30 days, {recent:.0%} were posted in the "
+            f"last {COMPETITIVE_RECENT_DAYS} days",
             f"{stale_share:.0%} are over {STALE_DAYS} days old",
         ],
     )

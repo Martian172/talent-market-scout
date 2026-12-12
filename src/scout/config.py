@@ -125,6 +125,7 @@ COMPETITIVE_RECENT_SHARE = 0.50  # ...and 50%+ of postings are that recent.
 
 BRIEF_TOP_SKILL_INSIGHTS = 3  # Skills that get an insight of their own.
 LEAD_SKILLS_MIN, LEAD_SKILLS_MAX = 3, 6  # Skills to lead the job description with.
+LEAD_SKILL_MIN_POSTINGS = 2  # A skill named in one posting is not worth leading an ad with.
 MEMORY_PATH = ".cache/scout_memory.sqlite"  # Where the CLI keeps saved preferences.
 
 
