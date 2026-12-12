@@ -102,7 +102,7 @@ _COUNTRY_NAMES: dict[str, str] = {
     "singapore": "sg",
     "south africa": "za",
 }
-_US_STATES = (
+US_STATES = (
     "alabama alaska arizona arkansas california colorado connecticut delaware florida "
     "georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland "
     "massachusetts michigan minnesota mississippi missouri montana nebraska nevada "
@@ -181,7 +181,7 @@ _CITIES: dict[str, str] = {
 }
 _LOCATION_TIERS: tuple[Mapping[str, str], ...] = (
     _COUNTRY_NAMES,
-    dict.fromkeys(_US_STATES, "us"),
+    dict.fromkeys(US_STATES, "us"),
     _CITIES,
 )
 

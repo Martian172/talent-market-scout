@@ -91,6 +91,18 @@ class ClarityAssessment(BaseModel):
         return self
 
 
+class AppliedAnswers(BaseModel):
+    """The request after folding in the user's answers, and which answers were too vague."""
+
+    request: HiringRequest = Field(
+        description="The hiring request updated with every usable answer; unchanged fields kept."
+    )
+    vague_question_numbers: list[int] = Field(
+        default_factory=list,
+        description="1-based numbers of the questions whose answer was vague, empty or unusable.",
+    )
+
+
 class QA(BaseModel):
     """One question asked and the answer given, kept for the run notes."""
 
@@ -103,6 +115,21 @@ class QA(BaseModel):
 
 
 # --- Step 3: plan and gather ------------------------------------------------------------
+
+
+class PlanDraft(BaseModel):
+    """The parts of the search plan that need judgement; code fills in the numbers."""
+
+    title_variants: list[str] = Field(
+        min_length=1,
+        max_length=4,
+        description="2-4 job titles employers really use for this role, most common first.",
+    )
+    where: str | None = Field(
+        default=None,
+        description="City or region to search, e.g. 'Austin' or 'Texas'; null for the whole "
+        "country.",
+    )
 
 
 class SearchPlan(BaseModel):
