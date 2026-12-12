@@ -39,7 +39,7 @@ DESCRIPTION_MAX_CHARS = 600  # Trim descriptions before sending them to the LLM.
 # --- HTTP ------------------------------------------------------------------------------
 
 HTTP_TIMEOUT_S = 10  # Fail fast; the retry handles slow responses.
-HTTP_MAX_ATTEMPTS = 3  # Backoff 1s, 2s, 4s, then give up and record the error.
+HTTP_MAX_ATTEMPTS = 3  # Waits 1s then 2s between tries, then give up and record the error.
 
 # --- Salary normalisation --------------------------------------------------------------
 

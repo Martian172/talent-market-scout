@@ -1,0 +1,55 @@
+{
+  "__CLASS__": "Adzuna::API::Response::JobSearchResults",
+  "count": 132,
+  "mean": 987654.32,
+  "results": [
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "4400000001",
+      "title": "<strong>Data</strong> <strong>Analyst</strong> &amp; Reporting",
+      "company": {"__CLASS__": "Adzuna::API::Response::Company", "display_name": "Acme Analytics"},
+      "location": {
+        "__CLASS__": "Adzuna::API::Response::Location",
+        "area": ["India", "Karnataka", "Bangalore"],
+        "display_name": "Bangalore, Karnataka"
+      },
+      "created": "2026-12-01T09:30:00Z",
+      "description": "We need a <strong>data</strong> analyst with SQL, Python and Power BI. &nbsp;Hybrid role.",
+      "salary_min": 600000,
+      "salary_max": 900000,
+      "salary_is_predicted": "0",
+      "contract_type": "permanent",
+      "redirect_url": "https://www.adzuna.in/land/ad/4400000001"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": 4400000002,
+      "title": "Business Data Analyst",
+      "company": {"__CLASS__": "Adzuna::API::Response::Company", "display_name": "Beta Corp"},
+      "location": {"__CLASS__": "Adzuna::API::Response::Location", "display_name": "Bengaluru"},
+      "created": "2026-11-20T12:00:00Z",
+      "description": "Excel, Tableau and stakeholder management.",
+      "salary_min": 750000,
+      "salary_max": 750000,
+      "salary_is_predicted": 1,
+      "redirect_url": "https://www.adzuna.in/land/ad/4400000002"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "4400000003",
+      "title": "MIS Analyst",
+      "location": {"__CLASS__": "Adzuna::API::Response::Location", "display_name": "Bangalore"},
+      "created": "2026-11-28T08:00:00Z",
+      "description": "Advanced Excel and reporting.",
+      "redirect_url": "https://www.adzuna.in/land/ad/4400000003"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "4400000004",
+      "title": "Data Analyst",
+      "company": {"__CLASS__": "Adzuna::API::Response::Company", "display_name": "Gamma Ltd"},
+      "created": "not a date",
+      "description": "This one has an unreadable created date and must be skipped."
+    }
+  ]
+}
