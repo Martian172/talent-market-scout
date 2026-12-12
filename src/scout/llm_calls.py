@@ -98,6 +98,7 @@ def plan_from(request: HiringRequest, titles: list[str], where: str | None) -> S
         min_relevant=MIN_RELEVANT_POSTINGS,
         seniority=request.seniority,
         broaden_level=0,
+        remote=request.work_mode == "remote",
     )
 
 

@@ -13,9 +13,10 @@ def plan(state: ScoutState) -> dict:
     request = state["request"]
     if request.country_code not in SUPPORTED_COUNTRIES:
         return {
+            "search_stopped": "unsupported_country",
             "errors": [
                 f"plan: no search planned: country {request.country_code!r} has no Adzuna job data."
-            ]
+            ],
         }
     try:
         search_plan = llm_calls.make_plan(request)

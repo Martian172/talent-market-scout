@@ -36,8 +36,29 @@ from scout.schemas import (
     SalaryBand,
 )
 from scout.state import ScoutState
+from scout.tools.adzuna import SUPPORTED_COUNTRIES
 
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# Keys without digits: a digit in a key would end up in the allowed numbers.
+SKILL_KEYS = ("top_skill", "second_skill", "third_skill")
+_DAYS = re.compile(r"\b(\d+)\s+days?\b", re.IGNORECASE)
+# An amount next to a currency code or sign must be one of the money values in the facts.
+_MONEY = re.compile(r"(?:\b[A-Z]{3}\b|[$₹£€])\s?(\d[\d,]*(?:\.\d+)?)")
+_SCALED = re.compile(
+    r"\d[\d,.]*\s?(?:k|m|mn|bn|l|lpa|lakhs?|crores?|million|billion)\b", re.IGNORECASE
+)
+# Words that state a number or a claim the facts never give. Fine when the facts use them
+# (a role called "Growth Manager"). "one" is left out: "one of the most requested" is fine.
+_UNSUPPORTED = re.compile(
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
+    r"|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty"
+    r"|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|lakhs?|crores?"
+    r"|dozens?|half|halves|thirds?|quarters?|double[ds]?|triple[ds]?|halved|twice"
+    r"|average|national|rising|risen|rose|growing|grew|growth|increas\w*|declin\w*"
+    r"|fell|falling|dropp\w*|surg\w*|year[- ](?:over|on)[- ]year|last year)\b",
+    re.IGNORECASE,
+)
+_ROMAN = re.compile(r"\b(?:II|III|IV|VI|VII|VIII)\b")
 
 
 @dataclass
@@ -60,8 +81,9 @@ def _money(currency: str, value: float) -> str:
     return f"{currency} {value:,.0f}"
 
 
-def candidates(stats: MarketStats, *, thin_search: bool) -> list[Candidate]:
-    """The insights worth reporting, with confidence decided here, never by the LLM."""
+def candidates(stats: MarketStats, *, thin_search: bool, remote: bool = False) -> list[Candidate]:
+    """The insights worth reporting, with confidence decided here, never by the LLM.
+    `remote` adds how many postings say they are remote, when the user asked for remote."""
     n = stats.relevant_postings
     out = [
         Candidate(
@@ -82,6 +104,25 @@ def candidates(stats: MarketStats, *, thin_search: bool) -> list[Candidate]:
             posting_ids=list(stats.posting_ids),
         )
     ]
+    if remote:
+        k = len(stats.remote_posting_ids)
+        out.append(
+            Candidate(
+                key="remote_work",
+                dimension="demand",
+                facts=[
+                    f"{k} of {n} postings mention remote or home working "
+                    f"({stats.remote_share:.0%}); the search asked for remote roles"
+                ],
+                template=(
+                    f"{k} of {n} postings mention remote or home working "
+                    f"({stats.remote_share:.0%})."
+                ),
+                confidence=tag(k, stats.remote_share >= 0.5, thin_search=thin_search),
+                evidence_count=k,
+                posting_ids=list(stats.remote_posting_ids),
+            )
+        )
     if stats.top_employers:
         listed = ", ".join(f"{e.name} ({e.count} postings)" for e in stats.top_employers)
         ids = [pid for e in stats.top_employers for pid in e.posting_ids]
@@ -130,10 +171,10 @@ def candidates(stats: MarketStats, *, thin_search: bool) -> list[Candidate]:
                 evidence_count=0,
             )
         )
-    for rank, skill in enumerate(stats.skills[:BRIEF_TOP_SKILL_INSIGHTS], start=1):
+    for key, skill in zip(SKILL_KEYS, stats.skills[:BRIEF_TOP_SKILL_INSIGHTS], strict=False):
         out.append(
             Candidate(
-                key=f"skill_{rank}",
+                key=key,
                 dimension="skills",
                 facts=[
                     f"{skill.skill} is asked for in {skill.count} of {n} postings"
@@ -200,16 +241,86 @@ def numbers_in(text: str) -> set[float]:
     return {float(match.replace(",", "")) for match in _NUMBER.findall(text)}
 
 
-def wrong_numbers(draft: BriefDraft, allowed: set[float]) -> list[str]:
-    """Numbers in the draft's text that are not in the facts, as written in the draft."""
-    texts = [draft.summary, draft.job_title, draft.outlook_reason]
-    texts += [f.finding for f in draft.findings]
+def _value(match: str) -> float:
+    return float(match.replace(",", ""))
+
+
+def check_text(text: str, facts: str) -> list[str]:
+    """What in one part of the draft the facts do not support, as written in the draft.
+
+    The facts are that part's own facts, so a share copied from another insight fails.
+    "N days" in the facts is a time window: it is removed from the allowed numbers, so
+    "7 new postings" cannot borrow the 7 of "the last 7 days", and the same window in
+    the draft is skipped.
+    """
+    windows = {m for m in _DAYS.findall(facts)}
+    allowed = numbers_in(_DAYS.sub(" ", facts))
+    money = {_value(m) for m in _MONEY.findall(facts)}
+    known_words = {w.casefold() for w in _UNSUPPORTED.findall(facts)}
+    scan = _DAYS.sub(lambda m: " " if m.group(1) in windows else m.group(0), text)
+
     bad: list[str] = []
-    for text in texts:
-        for match in _NUMBER.findall(text):
-            if float(match.replace(",", "")) not in allowed and match not in bad:
-                bad.append(match)
+
+    def flag(item: str) -> None:
+        if item not in bad:
+            bad.append(item)
+
+    for match in _NUMBER.findall(scan):
+        if _value(match) not in allowed:
+            flag(match)
+    for match in _MONEY.findall(scan):
+        if _value(match) not in money:
+            flag(match)
+    for match in _SCALED.finditer(scan):
+        flag(match.group(0))
+    for word in _UNSUPPORTED.findall(scan):
+        if word.casefold() not in known_words:
+            flag(word)
     return bad
+
+
+@dataclass
+class DraftCheck:
+    """Problems per part of a draft. The fixed parts (summary, title, outlook reason)
+    must be clean or the draft is redone; a bad finding just falls back to its template."""
+
+    fixed: dict[str, list[str]]
+    findings: dict[str, list[str]]
+
+    def feedback(self) -> str:
+        parts = [
+            f"{part}: {', '.join(bad)}" for part, bad in {**self.fixed, **self.findings}.items()
+        ]
+        return (
+            "these are not supported by the facts for that part: " + "; ".join(parts) + ". "
+            "Use only the numbers written in each part's own facts, exactly as written, and "
+            "no number words, scale words or trends."
+        )
+
+
+def check_draft(
+    draft: BriefDraft, state: ScoutState, found: list[Candidate], look: Outlook
+) -> DraftCheck:
+    role, where = _names(state)
+    by_key = {c.key: c for c in found}
+    signals = f"{look.label}; " + "; ".join(look.signals)
+    headline = [c for c in found if c.key in ("demand_volume", "pay")]
+    summary_facts = "; ".join([role, where, signals, *(f for c in headline for f in c.facts)])
+    fixed = {
+        "summary": check_text(draft.summary, summary_facts),
+        "job_title": check_text(draft.job_title, role)
+        + [r for r in _ROMAN.findall(draft.job_title) if r not in _ROMAN.findall(role)],
+        "outlook_reason": check_text(draft.outlook_reason, signals),
+    }
+    findings = {
+        f.key: check_text(f.finding, "; ".join(by_key[f.key].facts))
+        for f in draft.findings
+        if f.key in by_key
+    }
+    return DraftCheck(
+        fixed={part: bad for part, bad in fixed.items() if bad},
+        findings={key: bad for key, bad in findings.items() if bad},
+    )
 
 
 def lead_skills(draft_skills: list[str], stats: MarketStats) -> list[str]:
@@ -327,26 +438,60 @@ def rule_draft(
     )
 
 
+def why_empty(state: ScoutState) -> tuple[str, str]:
+    """(what happened, what to try) for a run with no postings. Each case says what really
+    happened: a blocked search did not broaden, so it must not claim it did."""
+    plan = state.get("search_plan")
+    request = state.get("request")
+    stopped = state.get("search_stopped", "")
+    if stopped == "unsupported_country":
+        supported = ", ".join(sorted(SUPPORTED_COUNTRIES))
+        country = (plan.country_code if plan else None) or (
+            request.country_code if request else None
+        )
+        place = f"country '{country}'" if country else f"'{request.location if request else ''}'"
+        return (
+            f"The jobs API (Adzuna) has no job data for {place}, so no search was made; this "
+            "is a gap in the data source, not evidence about the market.",
+            f"Pick a location in a covered country ({supported}).",
+        )
+    if stopped in ("auth", "config"):
+        problem = "rejected the API keys" if stopped == "auth" else "has no API keys set"
+        return (
+            f"The jobs API {problem}, so no postings could be fetched.",
+            "Check ADZUNA_APP_ID and ADZUNA_APP_KEY in .env, then run again.",
+        )
+    if plan is None:
+        return "No search was run, so there are no postings.", "Run again with a clear request."
+    if stopped == "budget":
+        return (
+            "The per-run call budget ran out before any relevant postings were found.",
+            "Raise MAX_API_CALLS_PER_RUN or narrow the request, then run again.",
+        )
+    attempts = state.get("fetch_attempt", 0)
+    tried = f"even after broadening the search {attempts} times" if attempts else "in the search"
+    return (
+        f"No relevant postings were found, {tried}.",
+        "Try a wider location, a more common job title, or older postings, then run again.",
+    )
+
+
 def empty_brief(state: ScoutState, stats: MarketStats) -> MarketBrief:
-    """No postings: nothing for the LLM to word, so a fixed brief that says what to try."""
+    """No postings: nothing for the LLM to word, so a fixed brief that says what happened
+    and what to try. The outlook must be one of the three labels; Hard to fill is the
+    honest one when there is no evidence, and its reason says why."""
     role, where = _names(state)
     plain_role, plain_where = _plain(role), _plain(where)
+    happened, advice = why_empty(state)
     return MarketBrief(
         role=role,
         location=where,
         generated_at=datetime.now(UTC),
-        summary=(
-            f"No relevant postings for {plain_role} in {plain_where} were found, even after "
-            "broadening "
-            "the search. Try a wider location, a more common job title, or older postings, "
-            "then run again."
-        ),
+        summary=f"No postings for {plain_role} in {plain_where} could be analysed. {happened} "
+        + advice,
         insights=[],
         recommendations=Recommendations(job_title=role, salary_band=None, lead_skills=[]),
-        hiring_outlook=HiringOutlook(
-            label="Hard to fill",
-            reason="No relevant postings were found, even after broadening the search.",
-        ),
+        hiring_outlook=HiringOutlook(label="Hard to fill", reason=happened),
         run_notes=_run_notes(state, stats, []),
     )
 
@@ -365,13 +510,28 @@ def write_brief(state: ScoutState) -> dict:
     if stats.relevant_postings == 0:
         return {"brief": empty_brief(state, stats)}
 
-    thin = not state.get("coverage_ok", True)
-    look = outlook(stats, retries_used=state.get("fetch_attempt", 0))
-    found = candidates(stats, thin_search=thin)
-    facts = facts_text(state, stats, found, look)
-    allowed = numbers_in(facts)
-
+    plan = state.get("search_plan")
     errors: list[str] = []
+    assumptions: list[str] = []
+    short_after_check = bool(
+        state.get("coverage_ok", True) and plan and stats.relevant_postings < plan.min_relevant
+    )
+    if short_after_check:
+        assumptions.append(
+            f"After the batch model's relevance check only {stats.relevant_postings} "
+            f"postings remain, fewer than the {plan.min_relevant} wanted; every insight is "
+            "marked Low."
+        )
+        state = {**state, "assumptions": [*state.get("assumptions", []), *assumptions]}
+    thin = not state.get("coverage_ok", True) or short_after_check
+    look = outlook(
+        stats, retries_used=state.get("fetch_attempt", 0), short_after_check=short_after_check
+    )
+    request = state.get("request")
+    remote = bool(request and request.work_mode == "remote")
+    found = candidates(stats, thin_search=thin, remote=remote)
+    facts = facts_text(state, stats, found, look)
+
     feedback: str | None = None
     for _attempt in range(2):  # The first try, then one retry told what was wrong.
         try:
@@ -382,18 +542,23 @@ def write_brief(state: ScoutState) -> dict:
                 "built the brief from rules instead."
             )
             break
-        bad = wrong_numbers(draft, allowed)
-        if not bad:
+        check = check_draft(draft, state, found, look)
+        if not check.fixed:
+            if check.findings:
+                keep = [f for f in draft.findings if f.key not in check.findings]
+                draft = draft.model_copy(update={"findings": keep})
+                errors.append(
+                    "write_brief: the LLM's wording of "
+                    + ", ".join(sorted(check.findings))
+                    + " was not supported by its facts; used the plain template instead."
+                )
             brief = assemble(state, stats, found, look, draft, errors)
-            return {"brief": brief, "errors": errors}
-        feedback = (
-            f"these numbers are not in the facts: {', '.join(bad)}. Use only numbers "
-            "written in the facts, exactly as written."
-        )
+            return {"brief": brief, "errors": errors, "assumptions": assumptions}
+        feedback = check.feedback()
     else:
         errors.append(
-            "write_brief: the LLM's draft used numbers not in the computed stats twice; "
-            "built the brief from rules instead."
+            "write_brief: the LLM's draft used numbers or claims not in the computed stats "
+            "twice; built the brief from rules instead."
         )
     brief = assemble(state, stats, found, look, rule_draft(state, stats, found, look), errors)
-    return {"brief": brief, "errors": errors}
+    return {"brief": brief, "errors": errors, "assumptions": assumptions}

@@ -1,9 +1,11 @@
 """Model factory: Gemini as the main model, Groq as the fallback, both on free tiers.
 
 Reliability comes in three layers, cheapest first:
-1. The provider client retries rate limits (HTTP 429) and server errors with backoff.
-2. `with_retry` runs the whole structured call again, e.g. when the reply fails validation.
-3. `with_fallbacks` switches to the Groq model if Gemini still fails.
+1. The provider client retries a rate limit (HTTP 429) or server error once, with backoff.
+2. The whole structured call runs once more; if the reply failed validation, the retry
+   is told what was wrong, so the model can fix it instead of repeating it.
+3. The Groq model takes over if Gemini still fails. After a daily-quota error Gemini is
+   benched for a while, so later calls go straight to Groq instead of waiting on it.
 The nodes add a fourth layer: if every model fails they fall back to simple rules and
 record the error, so the run never crashes on an LLM failure.
 """
@@ -11,16 +13,20 @@ record the error, so the run never crashes on an LLM failure.
 from __future__ import annotations
 
 import logging
+import random
+import time
 import warnings
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Literal
 
 from langchain.chat_models import init_chat_model
+from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import BaseChatModel
-from langchain_core.runnables import Runnable
+from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_core.tools import BaseTool
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from scout.config import Settings, validate_env
 
@@ -33,17 +39,91 @@ warnings.filterwarnings("ignore", message=r".*uses fixed sampling defaults.*", c
 # that it drops Groq's reasoning text. That is correct and harmless; keep real errors.
 logging.getLogger("langchain_google_genai").setLevel(logging.ERROR)
 
-LLM_TIMEOUT_S = 60  # A structured reply rarely takes over 20 s; 60 s catches a hung call.
-PROVIDER_MAX_RETRIES = 3  # Client-level retries with backoff on 429 and 5xx.
+LLM_TIMEOUT_S = 30  # A structured reply rarely takes over 15 s; 30 s catches a hung call.
+PROVIDER_MAX_RETRIES = 1  # One client-level retry on 429 and 5xx; then our own layers.
 STRUCTURED_ATTEMPTS = 2  # Whole-call attempts per model before switching to the fallback.
+QUOTA_BENCH_S = 600  # After a daily-quota error, skip that model for 10 minutes.
+# Error text that means "no more requests today": retrying cannot help.
+_QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "exceeded your current quota", "quota exceeded")
 # Wait between those attempts: about 1 s, growing, with jitter so parallel calls spread out.
 RETRY_WAIT: dict[str, float] = {"initial": 1.0, "max": 10.0, "jitter": 1.0}
 
 
-def _with_retry(runnable: Runnable) -> Runnable:
-    return runnable.with_retry(
-        stop_after_attempt=STRUCTURED_ATTEMPTS, exponential_jitter_params=RETRY_WAIT
+# Models benched after a quota error: id(model) -> monotonic time the bench ends.
+_benched: dict[int, float] = {}
+
+
+def is_quota_error(exc: BaseException) -> bool:
+    text = str(exc)
+    return any(marker.casefold() in text.casefold() for marker in _QUOTA_MARKERS)
+
+
+def bench(model: object) -> None:
+    _benched[id(model)] = time.monotonic() + QUOTA_BENCH_S
+
+
+def is_benched(model: object) -> bool:
+    return _benched.get(id(model), 0.0) > time.monotonic()
+
+
+def _wait(attempt: int) -> None:
+    delay = min(RETRY_WAIT["initial"] * 2**attempt, RETRY_WAIT["max"])
+    time.sleep(delay + random.uniform(0, RETRY_WAIT["jitter"]))
+
+
+def _as_messages(value: object) -> list[BaseMessage]:
+    if isinstance(value, str):
+        return [HumanMessage(value)]
+    return list(value)  # type: ignore[arg-type]
+
+
+def _feedback(exc: Exception) -> HumanMessage:
+    """Tell the model what was wrong with its last reply, briefly."""
+    detail = " ".join(str(exc).split())[:600]
+    return HumanMessage(
+        f"Your last reply was invalid: {detail} Reply again with output that fits the "
+        "schema exactly."
     )
+
+
+def _attempts(runnable: Runnable, messages: list[BaseMessage]) -> object:
+    """STRUCTURED_ATTEMPTS tries on one model. A validation failure is fed back into the
+    next try; a quota error is not retried, since the quota will not come back in seconds."""
+    current = messages
+    last: Exception | None = None
+    for attempt in range(STRUCTURED_ATTEMPTS):
+        if attempt:
+            _wait(attempt - 1)
+        try:
+            return runnable.invoke(current)
+        except (ValidationError, OutputParserException) as exc:
+            last = exc
+            current = [*messages, _feedback(exc)]
+        except Exception as exc:
+            last = exc
+            if is_quota_error(exc):
+                break
+    assert last is not None
+    raise last
+
+
+def _guarded(main_model: object, main: Runnable, backup: Runnable | None, run) -> Runnable:
+    """Main model first (unless benched), then the backup. run(runnable, messages) makes
+    the actual attempts, so structured calls and tool calls share the same switching."""
+
+    def invoke(value: object) -> object:
+        messages = _as_messages(value)
+        if backup is None or not is_benched(main_model):
+            try:
+                return run(main, messages)
+            except Exception as exc:
+                if is_quota_error(exc):
+                    bench(main_model)
+                if backup is None:
+                    raise
+        return run(backup, messages)
+
+    return RunnableLambda(invoke)
 
 
 def _model_id(role: ModelRole, settings: Settings) -> str:
@@ -82,14 +162,12 @@ def structured(
 ) -> Runnable:
     """A runnable that returns a validated `schema` instance, never free text.
 
-    A reply that fails Pydantic validation raises, which triggers the retry and then
-    the fallback model.
+    A reply that fails Pydantic validation is retried with the error fed back, then
+    the fallback model gets the same treatment.
     """
-    chain = _with_retry(model.with_structured_output(schema))
-    if fallback is None:
-        return chain
-    backup = _with_retry(fallback.with_structured_output(schema))
-    return chain.with_fallbacks([backup])
+    main = model.with_structured_output(schema)
+    backup = fallback.with_structured_output(schema) if fallback is not None else None
+    return _guarded(model, main, backup, _attempts)
 
 
 def structured_for(
@@ -108,7 +186,6 @@ def tool_model(tools: Sequence[BaseTool], settings: Settings | None = None) -> R
     Groq model with the same tools takes over.
     """
     settings = settings or validate_env()
-    main = get_model("agent", settings).bind_tools(tools)
-    if not has_fallback(settings):
-        return main
-    return main.with_fallbacks([get_model("fallback", settings).bind_tools(tools)])
+    model = get_model("agent", settings)
+    backup = get_model("fallback", settings).bind_tools(tools) if has_fallback(settings) else None
+    return _guarded(model, model.bind_tools(tools), backup, lambda r, m: r.invoke(m))

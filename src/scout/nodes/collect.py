@@ -84,10 +84,13 @@ def collect(state: ScoutState) -> dict:
     kept: list[Posting] = []
     fetched = 0
     errors: list[str] = []
+    stopped = state.get("search_stopped", "")
     for message in results:
         text = str(message.content)
         if text.startswith("ERROR:"):
             errors.append(f"search_jobs: {text.removeprefix('ERROR:').strip()}")
+        if isinstance(message.artifact, dict) and message.artifact.get("stop"):
+            stopped = stopped or str(message.artifact["stop"])
         postings = _postings_in(message.artifact)
         fetched += len(postings)
         kept += [p for p in postings if is_relevant(p.title, plan.title_variants)]
@@ -96,4 +99,5 @@ def collect(state: ScoutState) -> dict:
         "api_calls": state.get("api_calls", 0) + len(results),
         "fetched_count": state.get("fetched_count", 0) + fetched,
         "errors": errors,
+        "search_stopped": stopped,
     }

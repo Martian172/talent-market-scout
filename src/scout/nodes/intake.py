@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from langgraph.runtime import Runtime
 
 from scout import llm_calls
@@ -17,6 +19,32 @@ def rule_parse(text: str) -> HiringRequest:
     """Fallback when the LLM is unavailable: "role, location" split on the first comma."""
     role, _, location = text.partition(",")
     return HiringRequest(role=role.strip() or None, location=location.strip() or None)
+
+
+# A "location" that is really a work mode: "remote", "anywhere", "work from home".
+_REMOTE = re.compile(
+    r"\b(?:fully\s+|100%\s+)?(?:remote(?:ly)?|anywhere|work(?:ing)?\s+from\s+home|wfh)\b",
+    re.IGNORECASE,
+)
+
+
+def split_remote(request: HiringRequest) -> HiringRequest:
+    """Move "remote" out of the location (or role) into work_mode: "Rust developer,
+    remote" means remote work in some country, not a place called Remote. What is left
+    of the location ("Remote, India" -> "India") is kept."""
+    found = False
+    updates: dict = {}
+    for name in ("location", "role"):
+        value = getattr(request, name)
+        if value and _REMOTE.search(value):
+            found = True
+            rest = " ".join(_REMOTE.sub(" ", value).replace("(", " ").replace(")", " ").split())
+            updates[name] = rest.strip(" ,-/") or None
+    if not found:
+        return request
+    if not updates.get("role", request.role):
+        updates.pop("role", None)  # "Remote" alone is not a role; keep what was there.
+    return request.model_copy(update={**updates, "work_mode": "remote"})
 
 
 def fill_country_and_currency(
@@ -89,6 +117,7 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
                 "split it on the first comma instead."
             )
 
+    request = split_remote(request)
     parsed = request  # What the user said, before any default or saved preference.
     if runtime.store is not None:
         try:
@@ -114,6 +143,7 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
         "clarify_rounds": 0,
         "fetch_attempt": 0,
         "api_calls": 0,
+        "search_stopped": "",
         "errors": errors,
         "assumptions": assumptions,
     }

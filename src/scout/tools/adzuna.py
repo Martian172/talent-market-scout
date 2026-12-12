@@ -645,7 +645,7 @@ def search_jobs(
     try:
         client = _client_from(config)
     except Exception as exc:  # Missing keys: say so, never crash the graph.
-        return f"ERROR: the jobs API is not configured: {exc}", []
+        return f"ERROR: the jobs API is not configured: {exc} {STOP_SEARCHING}.", {"stop": "config"}
     try:
         result = client.search(
             country=country_code,
@@ -654,12 +654,17 @@ def search_jobs(
             max_days_old=max_days_old,
             page=page,
         )
+    # Errors no further search can fix: the text tells the model, and the artifact tells
+    # the graph, as a typed {"stop": kind} that routing reads instead of the text.
     except AuthError as exc:
-        return f"ERROR: {exc} {STOP_SEARCHING}.", []
+        return f"ERROR: {exc} {STOP_SEARCHING}.", {"stop": "auth"}
     except CallCapReached as exc:
-        return f"ERROR: {exc} {STOP_SEARCHING} and use the postings already found.", []
+        return (
+            f"ERROR: {exc} {STOP_SEARCHING} and use the postings already found.",
+            {"stop": "budget"},
+        )
     except UnsupportedCountry as exc:
-        return f"ERROR: {exc} {STOP_SEARCHING}.", []
+        return f"ERROR: {exc} {STOP_SEARCHING}.", {"stop": "unsupported_country"}
     except AdzunaError as exc:
         return f"ERROR: {exc} You may retry once or try a different title.", []
     except Exception as exc:  # The tool never raises; the graph records the error instead.

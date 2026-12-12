@@ -107,6 +107,11 @@ class ScoutState(TypedDict, total=False):
     fetched_count: int
     # API and LLM failures, appended by any node, shown in the run notes.
     errors: Annotated[list[str], operator.add]
+    # Why fetching stopped for good: "" (it did not), "auth" (keys rejected), "config"
+    # (keys missing), "budget" (call cap used), or "unsupported_country". Broadening
+    # cannot fix any of these, so route_after_coverage reads it.
+    # Written by: intake (reset), plan, search_agent, collect.
+    search_stopped: str
     # Result of the "enough postings?" check. Written by: coverage.
     coverage_ok: bool
     # Per-batch skill extraction; operator.add merges the parallel Send branches.

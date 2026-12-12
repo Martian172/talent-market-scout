@@ -15,7 +15,8 @@ Task: copy what the user said into the fields. Fields:
 - location: the place as the user wrote it, e.g. "Bangalore" or "Texas".
 - country_code: two-letter lowercase country code for that place ("in", "us", "gb"),
   only if the place clearly belongs to one country.
-- seniority, work_mode, currency: only if the user stated them.
+- seniority, work_mode, currency: only if the user stated them. "Remote" or "work from
+  home" is a work_mode, not a location: set work_mode "remote" and leave the place out.
 - period: "annual" unless the user asked for monthly or hourly pay.
 
 Rules: do not invent facts. Leave every unknown field null. Do not fix or expand the
@@ -39,8 +40,12 @@ or a whole country the user clearly meant. It is unclear when:
 - the role or the location is missing, or the country has no job data.
 
 If unclear, write 1-3 short, specific questions, one per real ambiguity, most important
-first. Give each a default: the assumption to use if the user's answer is vague. If
-clear, return is_clear true with no questions.
+first. Give each a default: the assumption to use if the user's answer is vague, and a
+field: the request field its answer fills (role, location, country, seniority, currency,
+work_mode or other). If clear, return is_clear true with no questions.
+
+A remote request with no place needs a country: the jobs data is searched one country
+at a time.
 
 Checks already found by simple rules are listed with the request. Cover each of them
 with a question unless it is plainly wrong.
@@ -52,9 +57,9 @@ Examples:
 - "Data Analyst, Bangalore" -> is_clear true, no questions.
 - "Engineer, Texas" -> is_clear false, questions:
   1. "Which kind of engineer: software, civil, mechanical or electrical?"
-     default "Software engineer"
+     default "Software engineer", field "role"
   2. "All of Texas, or one city such as Austin, Dallas or Houston?"
-     default "All of Texas"
+     default "All of Texas", field "location"
 """
 
 APPLY_ANSWERS = """\
@@ -187,7 +192,14 @@ Write:
   is shorter. Never a skill that is not in the list.
 - outlook_reason: one line saying why the label fits, from its signals.
 
-Rules: use only numbers that appear in the facts or signals, written exactly as there
-(for example "1,275,000" and "34%"); never round, convert or compute a new number. Do not
-add facts that are not given. Do not change the outlook label.
+Rules, checked by code:
+- Use only numbers written in the facts, exactly as written (for example "1,275,000" and
+  "34%"); never round, convert or compute a new number.
+- Each finding uses only the numbers of its own insight. The summary uses only the
+  demand, pay and outlook numbers. The outlook reason uses only its signals' numbers.
+- A day count such as "14 days" is a time window, never a count of postings or employers.
+- No numbers as words ("sixty", "half", "a third"), no scale words ("150k", "12 lakh",
+  "1.3 million"), and no trends or comparisons the facts do not state ("doubled",
+  "rising", "above average").
+- Do not add facts that are not given. Do not change the outlook label.
 """

@@ -8,7 +8,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from scout.analysis.demand import employer_counts, recency_shares, share_older_than
+from scout.analysis.demand import (
+    employer_counts,
+    recency_shares,
+    remote_postings,
+    share_older_than,
+)
 from scout.analysis.salary import salary_stats
 from scout.analysis.skills import count_skills
 from scout.config import STALE_DAYS
@@ -62,6 +67,7 @@ def aggregate(state: ScoutState) -> dict:
         {p.id: answers[p.id].skills if p.id in answers else [] for p in relevant},
         total=len(relevant),
     )
+    remote = remote_postings(relevant)
     stats = MarketStats(
         relevant_postings=len(relevant),
         posting_ids=[p.id for p in relevant],
@@ -74,5 +80,7 @@ def aggregate(state: ScoutState) -> dict:
         top_employers=top,
         salary=salary,
         skills=skills,
+        remote_posting_ids=remote,
+        remote_share=len(remote) / len(relevant) if relevant else 0.0,
     )
     return {"stats": stats, "assumptions": notes}

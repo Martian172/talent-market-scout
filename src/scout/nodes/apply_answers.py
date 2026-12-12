@@ -11,8 +11,14 @@ import re
 
 from scout import llm_calls
 from scout.config import MAX_CLARIFY_ROUNDS
-from scout.nodes.intake import PREFERENCE_FIELDS, fill_country_and_currency, filled_fields
-from scout.schemas import QA, ClarityAssessment
+from scout.nodes.assess import _us_state_only
+from scout.nodes.intake import (
+    PREFERENCE_FIELDS,
+    fill_country_and_currency,
+    filled_fields,
+    split_remote,
+)
+from scout.schemas import QA, ClarifyQuestion, ClarityAssessment, HiringRequest
 from scout.state import ScoutState
 
 # Answers that say nothing, whatever the question. The LLM catches subtler ones.
@@ -47,6 +53,53 @@ def is_vague(answer: str) -> bool:
     return re.sub(r"[^a-z0-9]+", " ", answer.casefold()).strip() in VAGUE_ANSWERS
 
 
+_KEEP = re.compile(r"^\s*(?:keep|all\b|all of|the whole)", re.IGNORECASE)
+
+
+def _rule_role(current: str | None, answer: str) -> str:
+    """ "software" to "Which kind of engineer?" means "software engineer"; an answer that
+    already names the job ("Software engineer") or is a new role is used as it is."""
+    word = (current or "").strip()
+    if word and len(word.split()) == 1 and word.casefold() not in answer.casefold():
+        return f"{answer.strip()} {word.lower()}"
+    return answer.strip()
+
+
+def _rule_location(current: str | None, answer: str, field: str) -> str | None:
+    if _KEEP.match(answer):
+        return current  # "All of Texas", "Keep 'Lagos' as given".
+    if field == "country" and current:
+        return f"{current}, {answer.strip()}"  # "Which country is Lagos in?" "Nigeria".
+    state_name = _us_state_only(current)
+    if state_name and "," not in answer:
+        return f"{answer.strip()}, {state_name}"  # "Austin" within Texas.
+    return answer.strip()
+
+
+def apply_by_rule(
+    request: HiringRequest, questions: list[ClarifyQuestion], answers: list[str]
+) -> HiringRequest:
+    """Fold answers in without the LLM, by each question's field. Used only when the LLM
+    fails, so the user's answers are not thrown away. Vague answers take the default."""
+    values = request.model_dump()
+    for question, answer in zip(questions, answers, strict=False):
+        text = question.default if is_vague(answer) else answer
+        if question.field == "role":
+            values["role"] = _rule_role(values["role"], text)
+        elif question.field in ("location", "country"):
+            values["location"] = _rule_location(values["location"], text, question.field)
+            values["country_code"] = None  # Mapped again from the new location.
+        elif question.field in ("seniority", "currency", "work_mode"):
+            candidate = {**values, question.field: text.strip().lower()}
+            if question.field == "currency":
+                candidate["currency"] = text.strip().upper()[:3]
+            try:
+                values = HiringRequest.model_validate(candidate).model_dump()
+            except ValueError:
+                continue  # An answer that does not fit the field is left out.
+    return split_remote(HiringRequest.model_validate(values))
+
+
 def apply_answers(state: ScoutState) -> dict:
     """Update the request from this round's answers; decide whether to ask again."""
     request = state["request"]
@@ -71,14 +124,18 @@ def apply_answers(state: ScoutState) -> dict:
             request, questions, sent, final_round=final_round
         )
     except Exception as exc:
-        errors.append(f"apply_answers: the LLM could not apply the answers ({type(exc).__name__}).")
-        assumptions.append("Answers could not be applied; continued with the original request.")
-        return {
-            "clarity": ClarityAssessment(is_clear=True),
-            "errors": errors,
-            "assumptions": assumptions,
-        }
+        errors.append(
+            f"apply_answers: the LLM could not apply the answers ({type(exc).__name__}); "
+            "applied them by rule, by each question's field."
+        )
+        new_request = apply_by_rule(request, questions, answers)
+        # No second round without the model: vague answers take their defaults now.
+        model_vague, final_round = [], True
 
+    new_request = split_remote(new_request)
+    if request.work_mode and new_request.work_mode is None:
+        # An answer about the place does not cancel the remote request.
+        new_request = new_request.model_copy(update={"work_mode": request.work_mode})
     vague = sorted(rule_vague | set(model_vague))
     answered = new_request  # Before the currency default below.
     new_request, filled = fill_country_and_currency(new_request)

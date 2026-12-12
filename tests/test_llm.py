@@ -26,10 +26,12 @@ class FakeModel:
     def __init__(self, replies: list) -> None:
         self.replies = replies
         self.calls = 0
+        self.inputs: list = []  # The messages each call received.
 
     def with_structured_output(self, schema: type[BaseModel]) -> RunnableLambda:
-        def reply(_messages):
+        def reply(messages):
             self.calls += 1
+            self.inputs.append(messages)
             item = self.replies[min(self.calls - 1, len(self.replies) - 1)]
             if isinstance(item, Exception):
                 raise item
@@ -63,6 +65,46 @@ def test_error_raised_when_every_model_fails() -> None:
     backup = FakeModel([{"value": "also bad"}])
     with pytest.raises(ValidationError):
         llm.structured(main, Answer, backup).invoke("hi")
+
+
+def test_the_retry_is_told_what_was_wrong() -> None:
+    main = FakeModel([{"value": "not a number"}, {"value": 5}])
+    llm.structured(main, Answer).invoke("hi")
+    first, second = main.inputs
+    assert len(first) == 1  # Just the question.
+    assert "Your last reply was invalid" in second[-1].content
+    assert "value" in second[-1].content  # The field that failed is named.
+
+
+def test_a_network_error_is_retried_without_feedback() -> None:
+    main = FakeModel([RuntimeError("503 unavailable"), {"value": 4}])
+    assert llm.structured(main, Answer).invoke("hi") == Answer(value=4)
+    assert len(main.inputs[1]) == 1
+
+
+@pytest.fixture
+def clear_bench(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm, "_benched", {})
+
+
+def test_a_quota_error_benches_the_main_model(clear_bench) -> None:
+    quota = RuntimeError("429 RESOURCE_EXHAUSTED: You exceeded your current quota")
+    main = FakeModel([quota])
+    backup = FakeModel([{"value": 1}])
+    chain = llm.structured(main, Answer, backup)
+    assert chain.invoke("hi") == Answer(value=1)
+    assert main.calls == 1  # Not retried: the daily quota will not come back in seconds.
+    chain.invoke("again")
+    assert main.calls == 1  # Benched: the second call went straight to the backup.
+    assert backup.calls == 2
+
+
+def test_the_bench_ends(clear_bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    main = FakeModel([RuntimeError("RESOURCE_EXHAUSTED"), {"value": 2}])
+    llm.structured(main, Answer, FakeModel([{"value": 1}])).invoke("hi")
+    monkeypatch.setattr(llm, "QUOTA_BENCH_S", 0)
+    llm.bench(main)  # Re-bench with a zero-length bench: it is already over.
+    assert llm.structured(main, Answer, FakeModel([{"value": 1}])).invoke("hi") == Answer(value=2)
 
 
 def _settings(groq: str | None) -> Settings:

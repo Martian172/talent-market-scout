@@ -17,7 +17,7 @@ from scout import llm_calls, prompts
 from scout.config import DEFAULT_MAX_API_CALLS_PER_RUN
 from scout.schemas import SearchPlan
 from scout.state import ScoutState
-from scout.tools.adzuna import STOP_SEARCHING, search_jobs
+from scout.tools.adzuna import SUPPORTED_COUNTRIES, search_jobs
 
 TOOLS = [search_jobs]
 KICKOFF = "Start the search for this plan."
@@ -48,8 +48,10 @@ def stop_reason(state: ScoutState, cap: int) -> str | None:
         return f"the call budget of {cap} is used up"
     if len(state.get("postings") or []) >= plan.target_postings:
         return f"the target of {plan.target_postings} postings is reached"
-    if any(STOP_SEARCHING in str(m.content) for m in last_tool_messages(state["messages"])):
-        return "the jobs API said to stop"
+    if state.get("search_stopped"):
+        return f"the jobs API stopped the search ({state['search_stopped']})"
+    if plan.country_code not in SUPPORTED_COUNTRIES:
+        return f"Adzuna has no job data for country '{plan.country_code}'"
     return None
 
 
@@ -68,10 +70,13 @@ def system_prompt(plan: SearchPlan, state: ScoutState, cap: int) -> str:
 
 
 def _fixed_args(args: dict[str, Any], plan: SearchPlan) -> dict[str, Any]:
-    """The model picks the title and page; the place, country and dates are the ones the
-    user approved, so a drifting model cannot search somewhere else."""
+    """The model picks the title and page; the place, country, dates and remote filter
+    are the ones the user approved, so a drifting model cannot search somewhere else."""
+    title = str(args.get("title") or plan.title_variants[0])
+    if plan.remote and "remote" not in title.casefold():
+        title = f"{title} remote"  # Adzuna matches every word, so this keeps remote roles.
     return {
-        "title": str(args.get("title") or plan.title_variants[0]),
+        "title": title,
         "page": int(args.get("page") or 1),
         "location": plan.where or "",
         "country_code": plan.country_code,
@@ -99,10 +104,17 @@ def search_agent(state: ScoutState, config: RunnableConfig) -> dict:
     messages = state.get("messages") or []
     reason = stop_reason({**state, "messages": messages}, cap)
     if reason is not None:
-        errors = []
+        plan = state.get("search_plan")
+        if plan is not None and plan.country_code not in SUPPORTED_COUNTRIES:
+            if state.get("search_stopped") == "unsupported_country":
+                return {}
+            return {
+                "search_stopped": "unsupported_country",
+                "errors": [f"search_agent: {reason}; no search was made."],
+            }
         if "budget" in reason:  # Broadening cannot help without calls left.
-            errors.append(f"search_agent: {reason}; {STOP_SEARCHING}.")
-        return {"errors": errors}
+            return {"search_stopped": "budget", "errors": [f"search_agent: {reason}."]}
+        return {}
 
     plan: SearchPlan = state["search_plan"]
     budget = cap - state.get("api_calls", 0)
@@ -129,7 +141,7 @@ def search_agent(state: ScoutState, config: RunnableConfig) -> dict:
         if len(calls) > budget:
             errors.append(
                 f"search_agent: the model asked for {len(calls)} searches but only "
-                f"{budget} calls were left; ran {budget}. {STOP_SEARCHING}."
+                f"{budget} calls were left; ran {budget}."
             )
             calls = calls[:budget]
         reply = reply.model_copy(update={"tool_calls": calls})

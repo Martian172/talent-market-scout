@@ -17,6 +17,7 @@ import sys
 import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -113,16 +114,47 @@ def _load_scripted(value: str | None) -> list[Any]:
     return list(data) if isinstance(data, list) else [data]
 
 
-def run_until_pause(graph: Any, value: Any, config: dict) -> tuple:
+def run_until_pause(graph: Any, value: Any, config: dict, *, show: bool = True) -> tuple:
     """Run (or resume) the graph, printing each step; return pending interrupts, if any."""
     pending: tuple = ()
     for chunk in graph.stream(value, config, stream_mode="updates"):
         for node, update in chunk.items():
             if node == "__interrupt__":
                 pending = update
-            else:
+            elif show:
                 trace(node, update or {})
     return pending
+
+
+@dataclass
+class RunResult:
+    """What one request produced: the final state and the pauses it went through."""
+
+    state: dict
+    pauses: list[str] = field(default_factory=list)  # Kinds, e.g. ["clarify"].
+
+
+def run_request(
+    graph: Any,
+    request: str,
+    config: dict,
+    answer: Callable[[Any], Any],
+    *,
+    user_id: str = "local",
+    show: bool = True,
+) -> RunResult:
+    """Run one request to the end on one thread, resuming each pause with answer(payload).
+    Shared by the CLI and scripts/smoke.py, so both drive the graph the same way."""
+    pauses: list[str] = []
+    pending = run_until_pause(
+        graph, {"raw_request": request, "user_id": user_id}, config, show=show
+    )
+    while pending:
+        payload = pending[0].value
+        pauses.append(_kind(payload))
+        resume = answer(payload)
+        pending = run_until_pause(graph, Command(resume=resume), config, show=show)
+    return RunResult(state=graph.get_state(config).values, pauses=pauses)
 
 
 def trace(node: str, update: dict) -> None:
@@ -358,14 +390,14 @@ def main(argv: list[str] | None = None, input_fn: InputFn = input) -> int:
             )
         )
         config = run_config(thread_id, settings, client=client, auto_approve=args.auto_approve)
-        pending = run_until_pause(
-            graph, {"raw_request": args.request, "user_id": args.user_id}, config
+        result = run_request(
+            graph,
+            args.request,
+            config,
+            lambda payload: respond(payload, scripted, input_fn),
+            user_id=args.user_id,
         )
-        while pending:
-            resume = respond(pending[0].value, scripted, input_fn)
-            pending = run_until_pause(graph, Command(resume=resume), config)  # Same thread.
-
-        state = graph.get_state(config).values
+        state = result.state
         print(summarise(state, thread_id))
         print(f"Jobs API HTTP requests this run: {client.calls_made} (cache hits are free)")
         if store is not None:

@@ -15,10 +15,12 @@ from scout.analysis.outlook import outlook
 from scout.graph import build_graph
 from scout.nodes.write_brief import (
     candidates,
+    check_draft,
+    check_text,
     facts_text,
     numbers_in,
+    rule_draft,
     write_brief,
-    wrong_numbers,
 )
 from scout.render import to_markdown
 from scout.schemas import (
@@ -68,8 +70,8 @@ def market(
         posting_ids=[f"p{i}" for i in range(n)],
         share_last_7_days=min(recent_14, 0.34),
         share_last_14_days=recent_14,
-        share_last_30_days=0.98,
-        share_older_than_30_days=0.02,
+        share_last_30_days=1.0,  # All inside the 30-day window the outlook reads.
+        share_older_than_30_days=0.0,
         share_stale=stale,
         distinct_employers=employers,
         top_employers=[EmployerCount(name="IBM", count=3, posting_ids=["p0", "p1", "p2"])]
@@ -163,10 +165,47 @@ def test_stale_postings_make_a_role_hard_to_fill() -> None:
     assert outlook(market(stale=0.39), retries_used=0).label != "Hard to fill"
 
 
+def test_older_postings_from_a_broadened_search_do_not_count_as_stale() -> None:
+    # A steady flow over the 60 days a broadened search covers: half the postings are
+    # over 30 days old and 65% are over 21. Only the last 30 days are judged, and in
+    # that window 30% are over 21 days old: not Hard to fill.
+    stats = market(stale=0.65, recent_14=0.2).model_copy(
+        update={"share_last_30_days": 0.5, "share_older_than_30_days": 0.5}
+    )
+    look = outlook(stats, retries_used=0)
+    assert look.label == "Favourable"
+    assert any("30% are over 21 days old" in signal for signal in look.signals)
+
+
+def test_recent_share_is_judged_within_the_30_day_window() -> None:
+    # 25% of all postings are from the last 14 days, but they are 50% of the last 30.
+    stats = market(employers=20, recent_14=0.25, stale=0.25).model_copy(
+        update={"share_last_30_days": 0.5, "share_older_than_30_days": 0.5}
+    )
+    assert outlook(stats, retries_used=0).label == "Competitive"
+
+
 def test_a_rare_role_after_broadening_is_hard_to_fill() -> None:
     rare = market(14, employers=10)
     assert outlook(rare, retries_used=1).label == "Hard to fill"
     assert outlook(rare, retries_used=0).label == "Favourable"  # Not broadened: no signal.
+
+
+def test_a_rare_role_found_by_the_relevance_check_is_hard_to_fill() -> None:
+    # The search counted enough postings, but most were other roles: no broadening ran.
+    rare = market(7, employers=5)
+    look = outlook(rare, retries_used=0, short_after_check=True)
+    assert look.label == "Hard to fill"
+    assert any("only 7 postings" in s for s in look.signals)
+    # Enough left after the check: the rare-role rule does not apply.
+    assert outlook(market(20), retries_used=0, short_after_check=True).label != "Hard to fill"
+
+
+def test_the_brief_applies_the_rule_when_the_check_leaves_too_few(fake: FakeLLM) -> None:
+    state = brief_state(market(7, employers=5), search_plan=PLAN)
+    brief = write_brief(state)["brief"]
+    assert brief.hiring_outlook.label == "Hard to fill"
+    assert {i.confidence for i in brief.insights} == {"Low"}
 
 
 def test_no_postings_is_hard_to_fill() -> None:
@@ -200,17 +239,71 @@ def test_numbers_are_read_with_commas_and_percent_signs() -> None:
 
 
 def test_the_check_catches_a_number_not_in_the_facts() -> None:
-    allowed = numbers_in("median annual pay INR 1,275,000; 61 relevant postings")
-    good = BriefDraft(
-        summary="There are 61 postings. Median pay is INR 1,275,000.",
-        job_title="Data Analyst",
-        outlook_reason="Many employers.",
-    )
-    rounded = good.model_copy(
-        update={"summary": "There are 61 postings. Pay is about 1.3 million."}
-    )
-    assert wrong_numbers(good, allowed) == []
-    assert wrong_numbers(rounded, allowed) == ["1.3"]
+    facts = "median annual pay INR 1,275,000; 61 relevant postings"
+    assert check_text("There are 61 postings. Median pay is INR 1,275,000.", facts) == []
+    assert "1.3" in check_text("There are 61 postings. Pay is about 1.3 million.", facts)
+
+
+SQL_FACTS = "SQL is asked for in 20 of 61 postings (33%)"
+
+
+@pytest.mark.parametrize(
+    ("text", "facts", "caught"),
+    [
+        # A share borrowed from another insight: each finding sees only its own facts.
+        ("SQL is asked for in 44% of postings.", SQL_FACTS, "44"),
+        # A day window reused as a count.
+        ("7 postings are new.", "61 postings; 34% posted in the last 7 days", "7"),
+        # Numbers, fractions and scale as words.
+        ("Sixty-one postings were found.", "61 postings", "Sixty"),
+        ("Half of postings ask for SQL.", SQL_FACTS, "Half"),
+        ("A third of postings ask for SQL.", SQL_FACTS, "third"),
+        ("Pay is around INR 12 lakh.", "median annual pay INR 1,275,000; 12 skills", "lakh"),
+        ("Pay is about USD 150k.", "median annual pay USD 150,000", "150k"),
+        # A real number of the wrong kind next to a currency.
+        ("Median pay is INR 61.", "median annual pay INR 1,275,000; 61 postings", "61"),
+        # Trends and comparisons the facts never state.
+        ("Demand has doubled since last year.", "61 postings", "doubled"),
+        ("Pay is above the national average.", "median annual pay INR 1,275,000", "average"),
+    ],
+)
+def test_the_check_catches_unsupported_claims(text: str, facts: str, caught: str) -> None:
+    assert caught in check_text(text, facts)
+
+
+def test_a_window_stated_in_the_facts_may_be_repeated() -> None:
+    facts = "61 postings; 34% posted in the last 7 days"
+    assert check_text("34% of the 61 postings came in the last 7 days.", facts) == []
+
+
+def test_a_word_the_facts_use_is_allowed() -> None:
+    assert check_text("Growth Manager postings are steady.", "Growth Manager; 12 postings") == []
+
+
+def test_insight_keys_carry_no_digits() -> None:
+    stats = market(pay=PAY, skills=SKILLS)
+    keys = [c.key for c in candidates(stats, thin_search=False)]
+    assert not any(ch.isdigit() for key in keys for ch in key)
+
+
+def test_a_roman_numeral_title_level_is_caught() -> None:
+    stats = market(pay=PAY, skills=SKILLS)
+    state = brief_state(stats)
+    found = candidates(stats, thin_search=False)
+    look = outlook(stats, retries_used=0)
+    check = check_draft(draft(job_title="Data Analyst II"), state, found, look)
+    assert check.fixed == {"job_title": ["II"]}
+
+
+def test_the_rule_only_draft_passes_its_own_check() -> None:
+    stats = market(pay=PAY, skills=SKILLS)
+    state = brief_state(stats)
+    found = candidates(stats, thin_search=False)
+    look = outlook(stats, retries_used=0)
+    rule = rule_draft(state, stats, found, look)
+    templates = [DraftFinding(key=c.key, finding=c.template) for c in found]
+    check = check_draft(rule.model_copy(update={"findings": templates}), state, found, look)
+    assert check.fixed == {} and check.findings == {}
 
 
 # --- write_brief --------------------------------------------------------------------------
@@ -277,6 +370,21 @@ def test_a_failing_model_falls_back_to_rules(monkeypatch) -> None:
     assert any(e.startswith("write_brief: the LLM failed") for e in update["errors"])
 
 
+def test_a_bad_finding_falls_back_to_its_template_alone(monkeypatch) -> None:
+    findings = [
+        DraftFinding(key="top_skill", finding="SQL demand has doubled."),
+        DraftFinding(key="pay", finding="Median annual pay is INR 1,275,000."),
+    ]
+    monkeypatch.setattr(llm_calls, "write_brief", lambda facts, fb=None: draft(findings=findings))
+    stats = market(pay=PAY, skills=SKILLS)
+    update = write_brief(brief_state(stats))
+    by_dimension = {i.dimension: i.finding for i in update["brief"].insights}
+    assert by_dimension["compensation"] == "Median annual pay is INR 1,275,000."
+    sql = next(c for c in candidates(stats, thin_search=False) if c.key == "top_skill")
+    assert sql.template in [i.finding for i in update["brief"].insights]
+    assert any("top_skill" in e for e in update["errors"])
+
+
 def test_labels_confidence_and_ids_come_from_code_not_the_model(monkeypatch) -> None:
     findings = [DraftFinding(key="pay", finding="Median annual pay is INR 1,275,000.")]
     monkeypatch.setattr(llm_calls, "write_brief", lambda facts, fb=None: draft(findings=findings))
@@ -313,8 +421,19 @@ def test_a_thin_search_marks_every_insight_low(fake: FakeLLM) -> None:
     assert brief.run_notes.retries_used == 2
 
 
+PLAN = SearchPlan(
+    title_variants=["data analyst"],
+    where="Bangalore",
+    country_code="in",
+    max_days_old=30,
+    target_postings=80,
+    min_relevant=30,
+)
+
+
 def test_zero_postings_skip_the_llm_and_advise_widening(fake: FakeLLM) -> None:
-    brief = write_brief(brief_state(market(0, employers=0), coverage_ok=False))["brief"]
+    state = brief_state(market(0, employers=0), coverage_ok=False, search_plan=PLAN)
+    brief = write_brief({**state, "fetch_attempt": 2})["brief"]
     assert fake.calls["write_brief"] == 0
     assert brief.insights == []
     assert brief.hiring_outlook.label == "Hard to fill"

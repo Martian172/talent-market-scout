@@ -56,6 +56,8 @@ class FakeLLM:
                 updates["role"] = answer if " " in answer else f"{answer.title()} Engineer"
             elif question.question.startswith("All of"):
                 updates["location"] = answer.removeprefix("All of ").strip()
+            elif question.field in ("location", "country"):
+                updates["location"] = answer.strip()
         return request.model_copy(update=updates), vague
 
     def make_plan(self, request: HiringRequest) -> SearchPlan:

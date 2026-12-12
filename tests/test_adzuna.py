@@ -309,7 +309,7 @@ def test_auth_error_tells_the_model_to_stop(client: AdzunaClient, api: respx.Moc
     message = call_tool(client)
     assert message.content.startswith("ERROR:")
     assert "Stop searching" in message.content
-    assert message.artifact == []
+    assert message.artifact == {"stop": "auth"}  # The typed signal routing reads.
 
 
 def test_other_4xx_is_not_retried(client: AdzunaClient, api: respx.MockRouter) -> None:
@@ -340,7 +340,7 @@ def test_call_cap_stops_calls(tmp_path: Path, api: respx.MockRouter, sample: dic
     assert (
         message.content.startswith("ERROR:") and "use the postings already found" in message.content
     )
-    assert message.artifact == []
+    assert message.artifact == {"stop": "budget"}
 
 
 def test_call_cap_also_stops_retries(tmp_path: Path, api: respx.MockRouter) -> None:
@@ -465,6 +465,7 @@ def test_tool_reports_unsupported_country(client: AdzunaClient, api: respx.MockR
     message = call_tool(client, country_code="ng", location="Lagos")
     assert message.content.startswith("ERROR:") and "ng" in message.content
     assert route.call_count == 0
+    assert message.artifact == {"stop": "unsupported_country"}
 
 
 def test_tool_without_keys_returns_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -480,7 +481,7 @@ def test_tool_without_keys_returns_an_error(monkeypatch: pytest.MonkeyPatch) -> 
         }
     )
     assert message.content.startswith("ERROR: the jobs API is not configured")
-    assert message.artifact == []
+    assert message.artifact == {"stop": "config"}  # Broadening cannot fix missing keys.
 
 
 # --- Location helpers --------------------------------------------------------------------

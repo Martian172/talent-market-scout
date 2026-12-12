@@ -60,6 +60,11 @@ class HiringRequest(BaseModel):
     )
 
 
+QuestionField = Literal[
+    "role", "location", "country", "seniority", "currency", "work_mode", "other"
+]
+
+
 class ClarifyQuestion(BaseModel):
     """One targeted question, with the value used if the answer is vague."""
 
@@ -67,6 +72,11 @@ class ClarifyQuestion(BaseModel):
     default: str = Field(
         min_length=1,
         description="The assumption to apply if the user's answer is vague or empty.",
+    )
+    field: QuestionField = Field(
+        default="other",
+        description="The request field the answer fills: role, location, country (the "
+        "country of the given location), seniority, currency, work_mode, or other.",
     )
 
 
@@ -162,6 +172,9 @@ class SearchPlan(BaseModel):
     )
     broaden_level: int = Field(
         default=0, ge=0, le=2, description="0 for the first search; 1 or 2 after broadening."
+    )
+    remote: bool = Field(
+        default=False, description="Remote roles only: each search adds 'remote' to the title."
     )
 
 
@@ -281,6 +294,13 @@ class MarketStats(BaseModel):
         ge=0,
         le=1,
         description="Share posted more than STALE_DAYS (21) days ago: roles staying open.",
+    )
+    remote_posting_ids: list[str] = Field(
+        default_factory=list,
+        description="Ids of postings whose title or snippet mentions remote or home working.",
+    )
+    remote_share: float = Field(
+        default=0, ge=0, le=1, description="Share of relevant postings that mention remote work."
     )
     distinct_employers: int = Field(ge=0, description="Number of different employers.")
     top_employers: list[EmployerCount] = Field(

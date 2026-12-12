@@ -8,9 +8,9 @@
                                                                        +-> coverage
              tools (ToolNode) -> collect -> search_agent        (the tool-calling loop)
              coverage --route_after_coverage--+-> broaden -> search_agent  (max 2 retries)
-                                              +-> analyse: route_to_batches
-                                                  +-> Send(analyse_batch) x N  (in parallel)
-                                                  +-> aggregate  (no postings to read)
+                                              +-> analyse
+             analyse --route_to_batches--+-> Send(analyse_batch) x N  (parallel, max_concurrency)
+                                         +-> aggregate  (no postings to read)
              analyse_batch -> aggregate -> write_brief -> save_memory -> END
 
 Routing lives in the graph as conditional edges, not inside nodes, so the decisions are
@@ -119,12 +119,11 @@ def route_to_batches(state: ScoutState) -> list[Send] | Literal["aggregate"]:
     ]
 
 
-def after_coverage(state: ScoutState) -> list[Send] | str:
-    """The conditional edge out of coverage: route_after_coverage decides broaden or
-    analyse; "analyse" is carried out by fanning out to the batches."""
-    if route_after_coverage(state) == "broaden":
-        return "broaden"
-    return route_to_batches(state)
+def analyse(state: ScoutState) -> dict:
+    """A named step for "analyse": it changes nothing, but gives the fan-out its own
+    starting point, so the graph shows route_after_coverage as the decision it is and
+    route_to_batches as a separate fan-out."""
+    return {}
 
 
 def make_checkpointer() -> MemorySaver:
@@ -149,6 +148,7 @@ def build_graph(
     builder.add_node("collect", collect)
     builder.add_node("coverage", coverage)
     builder.add_node("broaden", broaden)
+    builder.add_node("analyse", analyse)
     builder.add_node("analyse_batch", analyse_batch)
     builder.add_node("aggregate", aggregate)
     builder.add_node("write_brief", write_brief)
@@ -164,9 +164,8 @@ def build_graph(
     builder.add_conditional_edges("search_agent", route_after_search, ["tools", "coverage"])
     builder.add_edge("tools", "collect")
     builder.add_edge("collect", "search_agent")
-    builder.add_conditional_edges(
-        "coverage", after_coverage, ["broaden", "analyse_batch", "aggregate"]
-    )
+    builder.add_conditional_edges("coverage", route_after_coverage, ["broaden", "analyse"])
+    builder.add_conditional_edges("analyse", route_to_batches, ["analyse_batch", "aggregate"])
     builder.add_edge("broaden", "search_agent")
     builder.add_edge("analyse_batch", "aggregate")
     builder.add_edge("aggregate", "write_brief")

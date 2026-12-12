@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timedelta
@@ -63,3 +64,17 @@ def employer_counts(
         EmployerCount(name=shown[key], count=len(ids[key]), posting_ids=ids[key])
         for key in ranked[:top]
     ]
+
+
+# Remote or home working, as job ads word it. "Hybrid" is not remote.
+_REMOTE_WORK = re.compile(
+    r"\b(?:remote|work(?:ing)?\s+from\s+home|wfh|home[- ]based|telecommut\w*|"
+    r"anywhere\s+in\s+\w+)\b",
+    re.IGNORECASE,
+)
+
+
+def remote_postings(postings: Iterable[Posting]) -> list[str]:
+    """Ids of postings whose title or snippet mentions remote work. A text match, so it
+    misses ads that say nothing in the 500-character snippet: a floor, not a count."""
+    return [p.id for p in postings if _REMOTE_WORK.search(f"{p.title} {p.description}")]

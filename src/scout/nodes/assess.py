@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from scout import llm_calls
-from scout.schemas import ClarifyQuestion, ClarityAssessment, HiringRequest
+from scout.schemas import ClarifyQuestion, ClarityAssessment, HiringRequest, QuestionField
 from scout.state import ScoutState
 from scout.tools.adzuna import SUPPORTED_COUNTRIES, US_STATES
 
@@ -44,6 +44,7 @@ class RuleFinding:
     issue: str
     question: str
     default: str
+    field: QuestionField = "other"  # The request field the answer fills.
 
 
 def _plain(text: str | None) -> str:
@@ -66,7 +67,7 @@ def rule_findings(request: HiringRequest) -> list[RuleFinding]:
     role = (request.role or "").strip()
     if not role:
         findings.append(
-            RuleFinding("No role given.", "Which role are you hiring for?", "Data Analyst")
+            RuleFinding("No role given.", "Which role are you hiring for?", "Data Analyst", "role")
         )
     elif _plain(role) in AMBIGUOUS_ROLES:
         word = _plain(role)
@@ -75,15 +76,26 @@ def rule_findings(request: HiringRequest) -> list[RuleFinding]:
                 f"'{role}' could mean several different jobs.",
                 f"Which kind of {word}? For example: " + ", ".join(_examples(word)) + ".",
                 AMBIGUOUS_ROLES[word],
+                "role",
             )
         )
 
-    if not (request.location or "").strip():
+    if not (request.location or "").strip() and request.work_mode == "remote":
+        findings.append(
+            RuleFinding(
+                "Remote work with no country: the jobs API searches one country at a time.",
+                "Which country should the remote roles be based in?",
+                "United States",
+                "location",
+            )
+        )
+    elif not (request.location or "").strip():
         findings.append(
             RuleFinding(
                 "No location given.",
                 "Which city or country should I search?",
                 "Bangalore, India",
+                "location",
             )
         )
     elif state := _us_state_only(request.location):
@@ -92,6 +104,7 @@ def rule_findings(request: HiringRequest) -> list[RuleFinding]:
                 f"'{state}' is a whole state; the user may mean one city.",
                 f"All of {state}, or one city in {state}?",
                 f"All of {state}",
+                "location",
             )
         )
     elif not request.country_code:
@@ -100,6 +113,7 @@ def rule_findings(request: HiringRequest) -> list[RuleFinding]:
                 f"Could not tell which country '{request.location}' is in.",
                 f"Which country is {request.location} in?",
                 f"Keep '{request.location}' as given",
+                "country",
             )
         )
     elif request.country_code not in SUPPORTED_COUNTRIES:
@@ -109,6 +123,7 @@ def rule_findings(request: HiringRequest) -> list[RuleFinding]:
                 "There is no job data for that country. Which other country should I "
                 "search instead (for example the UK, US or India)?",
                 f"Keep '{request.location}'; the brief will explain the missing data",
+                "location",
             )
         )
     return findings[:MAX_QUESTIONS]
@@ -133,7 +148,9 @@ def from_rules(findings: list[RuleFinding]) -> ClarityAssessment:
     return ClarityAssessment(
         is_clear=False,
         ambiguities=[f.issue for f in findings],
-        questions=[ClarifyQuestion(question=f.question, default=f.default) for f in findings],
+        questions=[
+            ClarifyQuestion(question=f.question, default=f.default, field=f.field) for f in findings
+        ],
     )
 
 

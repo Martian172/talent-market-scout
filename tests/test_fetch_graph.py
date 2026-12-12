@@ -305,8 +305,11 @@ def test_route_after_coverage() -> None:
     assert route_after_coverage({"search_plan": plan, "fetch_attempt": 0}) == "broaden"
     assert route_after_coverage({"search_plan": plan, "fetch_attempt": 1}) == "broaden"
     assert route_after_coverage({"search_plan": plan, "fetch_attempt": 2}) == "analyse"
-    blocked = {"search_plan": plan, "fetch_attempt": 0, "errors": ["x Stop searching."]}
+    blocked = {"search_plan": plan, "fetch_attempt": 0, "search_stopped": "auth"}
     assert route_after_coverage(blocked) == "analyse"
+    # Routing reads the typed field, never error text.
+    worded = {"search_plan": plan, "fetch_attempt": 0, "errors": ["x Stop searching."]}
+    assert route_after_coverage(worded) == "broaden"
     assert route_after_coverage({"search_plan": None}) == "analyse"
 
 
