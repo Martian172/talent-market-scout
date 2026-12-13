@@ -2,17 +2,19 @@
 
 app/streamlit_app.py only draws widgets and calls these functions. Here: turning form
 fields into a HiringRequest, turning the answers typed at each pause into the resume
-value the graph expects, reading the pause out of a state snapshot, and wording each
-node's progress line.
+value the graph expects, reading the pause out of a state snapshot, wording each
+node's progress line, and shaping the finished run's numbers for the page.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from scout.schemas import HiringRequest
+from scout.schemas import HiringRequest, MarketStats, Posting
 
 # Each browser session may start this many runs: every run spends jobs-API calls and
 # free-tier LLM requests, and a public link can be clicked by anyone.
@@ -20,6 +22,38 @@ MAX_RUNS_PER_SESSION = 5
 
 SENIORITY_CHOICES = ("", "intern", "junior", "mid", "senior", "lead", "executive")
 WORK_MODE_CHOICES = ("", "remote", "hybrid", "onsite")
+
+
+class Example(NamedTuple):
+    """A ready-made request the page offers, chosen to show a different path each."""
+
+    role: str
+    location: str
+    shows: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.role} · {self.location}"
+
+
+EXAMPLES = (
+    Example("Data Analyst", "Bangalore", "A clear request: no questions, straight to the plan."),
+    Example("Engineer", "Texas", "Vague: it asks which kind of engineer and which city."),
+    Example("Nurse", "London", "Another country: pay is reported in GBP."),
+    Example("Rust developer", "remote", "Remote: it asks which country to search."),
+)
+
+# The stages a run moves through, in the order the page shows them.
+STEPS = ("Request", "Details", "Search plan", "Brief")
+
+# The look of each outlook label: a tone for the colour, and a shape so the label
+# never relies on colour alone.
+OUTLOOK_LOOK = {
+    "Favourable": ("good", "▲"),
+    "Competitive": ("warn", "◆"),
+    "Hard to fill": ("hard", "▼"),
+}
+CONFIDENCE_DOTS = {"High": "●●●", "Medium": "●●○", "Low": "●○○"}
 
 
 def _blank_to_none(value: str | None) -> str | None:
@@ -142,3 +176,70 @@ def progress_line(node: str, update: dict | None) -> str | None:
     if node == "save_memory":
         return "Saved your preferences"
     return None
+
+
+def current_step(pause: dict | None, has_brief: bool) -> int:
+    """Index into STEPS of the stage the page is showing."""
+    if pause and pause.get("kind") == "clarify":
+        return 1
+    if pause and pause.get("kind") == "plan_review":
+        return 2
+    return 3 if has_brief else 0
+
+
+def freshness_buckets(stats: MarketStats) -> list[tuple[str, float]]:
+    """Posting age as separate bands. The stats hold cumulative shares (last 7, 14, 30
+    days); a bar chart of those would count the newest postings three times."""
+    week = stats.share_last_7_days
+    fortnight = max(stats.share_last_14_days - week, 0.0)
+    month = max(stats.share_last_30_days - stats.share_last_14_days, 0.0)
+    return [
+        ("0–7 days", week),
+        ("8–14 days", fortnight),
+        ("15–30 days", month),
+        ("Over 30 days", stats.share_older_than_30_days),
+    ]
+
+
+def short_money(currency: str, value: float) -> str:
+    """A compact amount for a small tile: 1,275,000 -> 1.28M, 169,050 -> 169K."""
+    if value >= 1_000_000:
+        return f"{currency} {value / 1_000_000:.2f}M"
+    if value >= 10_000:
+        return f"{currency} {value / 1_000:.0f}K"
+    return f"{currency} {value:,.0f}"
+
+
+def _days_ago(created: datetime, now: datetime) -> int:
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return max((now - created).days, 0)
+
+
+def _pay_as_posted(posting: Posting) -> str:
+    """The posting's own pay figures, or a dash when none were disclosed. Adzuna's
+    predicted salaries are not disclosed pay, so they show as a dash too."""
+    if posting.salary_is_predicted or not (posting.salary_min or posting.salary_max):
+        return "—"
+    low, high = posting.salary_min or posting.salary_max, posting.salary_max or posting.salary_min
+    return f"{low:,.0f}" if low == high else f"{low:,.0f} – {high:,.0f}"
+
+
+def posting_rows(
+    postings: Iterable[Posting], ids: Iterable[str], now: datetime | None = None
+) -> list[dict[str, Any]]:
+    """One table row per posting id, newest first, skipping ids with no posting."""
+    now = now or datetime.now(UTC)
+    by_id = {p.id: p for p in postings}
+    rows = [
+        {
+            "Title": p.title,
+            "Employer": p.company or "Not given",
+            "Location": p.location or "Not given",
+            "Posted": _days_ago(p.created, now),
+            "Pay as posted": _pay_as_posted(p),
+            "Link": p.url or None,
+        }
+        for p in (by_id[i] for i in dict.fromkeys(ids) if i in by_id)
+    ]
+    return sorted(rows, key=lambda row: row["Posted"])

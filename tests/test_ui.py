@@ -4,6 +4,7 @@ with Streamlit's AppTest (LLM faked, jobs API served by respx)."""
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,13 +16,18 @@ from streamlit.testing.v1 import AppTest
 
 from scout import config as scout_config
 from scout import llm_calls
+from scout.schemas import MarketStats, Posting
 from scout.ui import (
     clarify_resume,
+    current_step,
     form_request,
+    freshness_buckets,
     pending_pause,
     plan_resume,
+    posting_rows,
     progress_line,
     raw_request,
+    short_money,
 )
 
 APP = str(Path(__file__).parent.parent / "app" / "streamlit_app.py")
@@ -128,6 +134,59 @@ def test_progress_lines() -> None:
     assert progress_line("tools", {}) is None  # Not worth a line.
 
 
+# --- Shaping the finished run for the page ------------------------------------------------
+
+
+def test_the_step_follows_the_pause() -> None:
+    assert current_step(None, has_brief=False) == 0
+    assert current_step({"kind": "clarify"}, has_brief=False) == 1
+    assert current_step({"kind": "plan_review"}, has_brief=False) == 2
+    assert current_step(None, has_brief=True) == 3
+
+
+def test_freshness_bands_do_not_double_count() -> None:
+    stats = MarketStats(
+        relevant_postings=10,
+        share_last_7_days=0.3,
+        share_last_14_days=0.7,
+        share_last_30_days=0.9,
+        share_older_than_30_days=0.1,
+        distinct_employers=5,
+    )
+    bands = dict(freshness_buckets(stats))
+    assert bands == pytest.approx(
+        {"0–7 days": 0.3, "8–14 days": 0.4, "15–30 days": 0.2, "Over 30 days": 0.1}
+    )
+    assert sum(bands.values()) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(1_275_000, "INR 1.27M"), (169_050, "INR 169K"), (4_500, "INR 4,500")],
+)
+def test_short_money(value: float, text: str) -> None:
+    assert short_money("INR", value) == text
+
+
+def test_posting_rows_are_newest_first_and_hide_estimated_pay() -> None:
+    now = datetime(2026, 12, 13, tzinfo=UTC)
+
+    def posting(pid: str, days: int, **extra) -> Posting:
+        return Posting(id=pid, title=f"Analyst {pid}", created=now - timedelta(days=days), **extra)
+
+    postings = [
+        posting("a", 9, company="Acme", salary_min=100, salary_max=120),
+        posting("b", 2, salary_min=90, salary_max=90, salary_is_predicted=True),
+        posting("c", 5, url="https://example.com/c"),
+    ]
+    rows = posting_rows(postings, ["a", "b", "c", "missing"], now=now)
+    assert [r["Posted"] for r in rows] == [2, 5, 9]
+    assert rows[0]["Pay as posted"] == "—"  # Adzuna's estimate is not disclosed pay.
+    assert rows[2]["Pay as posted"] == "100 – 120"
+    assert rows[2]["Employer"] == "Acme" and rows[0]["Employer"] == "Not given"
+    assert rows[1]["Link"] == "https://example.com/c"
+
+
 # --- The page, end to end -----------------------------------------------------------------
 
 
@@ -172,7 +231,7 @@ def test_the_page_runs_engineer_texas_through_both_pauses(page: AppTest) -> None
     assert not at.exception
     at.text_input[0].input("Engineer")
     at.text_input[1].input("Texas")
-    _button(at, "Run").click()
+    _button(at, "Scout the market").click()
     at.run()
 
     # Pause 1: the clarify questions.
