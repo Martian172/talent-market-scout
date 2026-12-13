@@ -1,17 +1,49 @@
 # Talent Market Scout Agent
 
+[![Open the live app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://market-scout.streamlit.app/)
 [![CI](https://github.com/Martian172/talent-market-scout/actions/workflows/ci.yml/badge.svg)](https://github.com/Martian172/talent-market-scout/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.3-1C3C3C)
 
-A LangGraph agent that turns a hiring request such as "Data Analyst, Bangalore" into an
-evidence-backed market brief built from live job postings: how much demand there is,
-what the role pays, which skills employers ask for, and how hard the role will be to
-fill. When the request is vague ("Engineer, Texas") it stops and asks 1-3 questions,
-then resumes where it paused.
+A human-in-the-loop LangGraph agent that turns a hiring request such as "Data Analyst,
+Bangalore" into an evidence-backed market brief built from live job postings: how much
+demand there is, what the role pays, which skills employers ask for, and how hard the
+role will be to fill. When the request is vague ("Engineer, Texas") it stops, asks 1-3
+questions, and resumes where it paused. Every number in the brief is counted in Python
+from real postings, and you can open the postings behind it.
 
-- **Live app:** not deployed yet. See [Deploy](#deploy-streamlit-community-cloud).
-- **Samples:** [`samples/`](samples/) holds one clear run and one run that asked
-  questions, each as `brief.json`, `brief.md` and `questions.md`.
-- **Write-up:** [`docs/writeup.md`](docs/writeup.md).
+**Live app: [market-scout.streamlit.app](https://market-scout.streamlit.app/)** ·
+[Sample runs](samples/) · [Write-up](docs/writeup.md) · [Graph](#graph) ·
+[Requirements checklist](#requirements-checklist)
+
+![A market brief in the web app: summary, hiring outlook and headline numbers](docs/screenshots/04-brief.png)
+
+## Try it in one minute
+
+1. Open the [live app](https://market-scout.streamlit.app/). If it has been idle, it
+   takes about 30 seconds to wake up.
+2. Click the **Engineer · Texas** example, then **Scout the market**.
+3. The agent pauses and asks which kind of engineer and which part of Texas. Answer, or
+   leave a box empty to accept its suggestion, and click **Continue**.
+4. It pauses again to show its search plan. Approve it, or edit the titles, place or
+   date range.
+5. About 15-20 seconds later the brief opens: a summary, the hiring outlook, headline
+   numbers, and tabs for findings, charts, job-ad advice, the postings and the run
+   notes. Download it as JSON or Markdown.
+
+**Data Analyst · Bangalore** is clear, so it skips the questions and goes straight to
+the plan.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![The request page](docs/screenshots/01-request.png) | ![The clarifying pause](docs/screenshots/02-clarify.png) |
+| **Request.** Role, place and optional details, examples, and saved preferences. | **Pause 1: clarify.** A vague request gets 1-3 questions, each with a suggested answer. |
+| ![The plan review pause](docs/screenshots/03-plan-review.png) | ![The market charts](docs/screenshots/05-charts.png) |
+| **Pause 2: plan review.** Approve or edit the search before any API call. | **Market charts.** Posting age, top employers, skills and the pay range. |
+| ![The postings behind the numbers](docs/screenshots/06-postings.png) | ![The run notes](docs/screenshots/07-run-notes.png) |
+| **Postings.** Every posting a number is built on, plus the ones filtered out and why. | **Run notes.** Questions and answers, assumptions, and how often the search broadened. |
 
 ## What it does
 
@@ -47,6 +79,67 @@ The two decisions are conditional edges. `route_after_assess` sends the run to t
 pause or straight to planning. `route_after_coverage` broadens the search or moves on
 to analysis. Routing lives in edges, not inside nodes, so it is visible here and tested
 on its own. (The Mermaid source is in [`docs/graph.mmd`](docs/graph.mmd).)
+
+## Requirements checklist
+
+Each line points to where it is done, so it can be checked in the code.
+
+**Core**
+
+| Requirement | How it is met | Where |
+| --- | --- | --- |
+| LangGraph `StateGraph` with a typed state | `ScoutState` (TypedDict), every field commented, with reducers for postings, batch results, errors and notes | `src/scout/state.py`, `src/scout/graph.py` |
+| Clarifying pause with `interrupt()` | `ask_user` does nothing but call `interrupt()`; resumed with `Command(resume={"answers": [...]})` | `src/scout/nodes/ask_user.py`, `src/scout/cli.py`, `app/streamlit_app.py` |
+| Checkpointer, same thread on resume | `MemorySaver`, and every run has its own `thread_id` | `src/scout/graph.py` (`make_checkpointer`) |
+| Two routing decisions as conditional edges | `route_after_assess` (clarify or skip) and `route_after_coverage` (broaden, at most twice, or analyse) | `src/scout/graph.py` |
+| Jobs API as a LangChain `@tool`, bound to the model | `search_jobs` is a `@tool`; the search agent uses `bind_tools` and decides the calls; `ToolNode` runs them | `src/scout/tools/adzuna.py`, `src/scout/llm.py`, `src/scout/nodes/search_agent.py` |
+| Structured output through Pydantic | Every LLM call returns a Pydantic model via `with_structured_output`; nothing is parsed from free text | `src/scout/llm_calls.py`, `src/scout/schemas.py` |
+| Brief as JSON and Markdown | Summary, insights (confidence + posting count), recommendations, one outlook label with a reason, run notes | `src/scout/nodes/write_brief.py`, `src/scout/render.py` |
+| Demand, pay and skills analysis | Counts, freshness, top employers; median and middle 50% in one currency and period, disclosure share; skills counted once per posting with variants merged | `src/scout/analysis/` |
+| Batches above 200 postings | Batches of 50 fanned out in parallel, results merged in Python | `src/scout/graph.py` (`route_to_batches`), `src/scout/nodes/analyse_batch.py` |
+| Edge cases | Large, tiny and empty result sets, vague answers, hourly/annual/missing pay, rate limits and timeouts: each has a test | `tests/test_edge_cases.py`, [table below](#edge-cases-handled) |
+
+**Extras**
+
+| Extra | Status | Where |
+| --- | --- | --- |
+| Web UI that handles the pauses | Done: both pauses, progress, charts, downloads | `app/streamlit_app.py` |
+| Deployed app | Done: [market-scout.streamlit.app](https://market-scout.streamlit.app/) | Streamlit Community Cloud |
+| Second pause: approve or edit the plan | Done (`review_plan`, a second `interrupt()`) | `src/scout/nodes/review_plan.py` |
+| Parallel batch analysis with `Send` | Done | `src/scout/graph.py` |
+| Retries and a fallback model | Done: a retry that is told what was wrong, then Groq, then a rule-only brief | `src/scout/llm.py` |
+| Long-term memory with a LangGraph Store | Done: `SqliteStore`, keyed by user id or a private memory code | `src/scout/nodes/intake.py`, `src/scout/nodes/save_memory.py` |
+
+**Deliverables**
+
+| Deliverable | Where |
+| --- | --- |
+| Public repo, README, `.env.example`, no secrets | This repo; keys live only in `.env` (gitignored) or the host's secrets |
+| Two sample runs (brief JSON + Markdown, questions asked) | [`samples/data-analyst-bangalore`](samples/data-analyst-bangalore) (clear, no pause) and [`samples/engineer-texas`](samples/engineer-texas) (asks questions) |
+| One-page write-up | [`docs/writeup.md`](docs/writeup.md) |
+| Tests and CI | 429 offline tests plus 3 live checks; GitHub Actions runs lint and tests on Python 3.11 and 3.13 |
+
+## Tech stack
+
+LangGraph 1.3 and LangChain 1.6 · Gemini (main) with Groq (fallback) · Adzuna job search
+API · Pydantic 2 · Streamlit and Altair · pytest, respx and ruff · GitHub Actions.
+
+## Project layout
+
+```text
+src/scout/
+  state.py, graph.py        typed state, nodes and edges, routing functions
+  nodes/                    one file per node (ask_user and review_plan hold the pauses)
+  tools/adzuna.py           search_jobs @tool and the HTTP client
+  llm.py, llm_calls.py      model factory with retries and fallback; typed LLM calls
+  analysis/                 pure Python: salary, skills, demand, confidence, outlook
+  render.py, cli.py, ui.py  Markdown brief, terminal interface, web UI helpers
+app/streamlit_app.py        the web UI
+tests/                      offline tests with recorded Adzuna fixtures
+samples/                    the two sample runs
+docs/                       graph, write-up and screenshots
+scripts/                    make samples, smoke run, record fixtures
+```
 
 ## Architecture
 
@@ -166,12 +259,15 @@ a checkpointer, because the LangGraph server brings its own.
 
 ## Deploy (Streamlit Community Cloud)
 
-1. Push the repository to GitHub as a public repo.
+The app runs at **[market-scout.streamlit.app](https://market-scout.streamlit.app/)**
+and redeploys on every push to `main`. To deploy your own copy:
+
+1. Fork or push the repository to GitHub as a public repo.
 2. At [share.streamlit.io](https://share.streamlit.io), choose **Create app**, pick the
    repo and branch `main`, and set the main file to `app/streamlit_app.py`. Under
    **Advanced settings**, choose Python 3.13.
-3. In the app's **Secrets** panel, paste the keys in TOML form. Keys go here only, never
-   in the repo:
+3. In the app's **Secrets** panel, paste the keys in TOML form, each value in double
+   quotes (numbers too). Keys go here only, never in the repo:
 
    ```toml
    ADZUNA_APP_ID = "..."
@@ -257,7 +353,9 @@ ruff check . && ruff format --check .
 - **Adzuna:** the free tier allows about 1,000 calls a month. Each run makes at most 20
   (`MAX_API_CALLS_PER_RUN`), and repeated searches are served from `.cache/adzuna`.
 - **Gemini:** the free tier has low per-minute and per-day limits, so at most 2 calls
-  run at once. When the daily quota is used up, Groq answers instead.
+  run at once. When the daily quota is used up, the first refused call sends the run
+  to Groq at once (the provider clients do not wait out "retry later" themselves), so a
+  run still takes about 20 seconds.
 - **The web app** limits each browser session to 5 runs.
 
 ## Known limitations
@@ -271,7 +369,9 @@ ruff check . && ruff format --check .
   confidence is often Low.
 - **The number check** blocks wrong numbers, number words, scale words and trend
   claims. A claim with no number in it can still pass.
-- **Memory on the web app** lasts only as long as the server process. The CLI keeps it
-  in SQLite (`.cache/scout_memory.sqlite`).
+- **Memory on the web app** is a SQLite file on the server's disk. It survives
+  restarts of the process, but Streamlit Community Cloud wipes the disk when the app
+  redeploys, so saved preferences last until then. Paused web runs live in memory
+  (`MemorySaver`) and are lost on a restart.
 - **Free-tier rate limits** can slow back-to-back runs. Each fallback is recorded in
   the run notes.
