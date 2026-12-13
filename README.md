@@ -33,8 +33,9 @@ then resumes where it paused.
    count. The LLM only words them, and a checker rejects any number not in that
    insight's own facts. The brief comes out as JSON and Markdown from one
    `MarketBrief` model.
-8. **Remembers preferences** (currency, country, seniority) per user id in a
-   LangGraph Store, but only values the user stated, never the agent's defaults.
+8. **Remembers preferences** (currency, country, seniority) in a SQLite-backed
+   LangGraph Store, but only values the user stated, never the agent's defaults. The
+   CLI keys them by `--user-id`; the web UI by a private memory code.
 
 ## Graph
 
@@ -106,8 +107,8 @@ streamlit run app/streamlit_app.py
 ```
 
 The page opens at http://localhost:8501. Fill in the role and location, or pick one of
-the example requests (seniority, work mode, currency and a user id are under **More
-options**), and press **Scout the market**. When the agent needs more detail it shows
+the examples under the form (hover one to see which path it shows); seniority, work
+mode and currency are under **More options**. Then press **Scout the market**. When the agent needs more detail it shows
 the clarifying questions; leave a box empty to accept the suggestion. If "Let me review
 the search plan" is on, it then shows the plan, which you can approve or edit. Progress
 is shown step by step.
@@ -178,8 +179,8 @@ a checkpointer, because the LangGraph server brings its own.
    ```
 
 4. Deploy. The app reads the keys from `st.secrets` when deployed and from `.env`
-   locally. Saved preferences live in memory on the server, so they last until the
-   app restarts.
+   locally. Saved preferences go to a SQLite file on the server's disk, which
+   Streamlit Community Cloud resets when the app redeploys or restarts.
 
 ## How the pause works
 
