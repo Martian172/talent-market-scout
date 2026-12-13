@@ -201,7 +201,7 @@ per pause. `--out` writes `brief.json`, `brief.md`, `questions.md` and `run.json
 streamlit run app/streamlit_app.py
 ```
 
-The page opens at http://localhost:8501. Fill in the role and location, or pick one of
+The page opens at market-scout.streamlit.app . Fill in the role and location, or pick one of
 the examples under the form (hover one to see which path it shows); seniority, work
 mode and currency are under **More options**. Then press **Scout the market**. When the agent needs more detail it shows
 the clarifying questions; leave a box empty to accept the suggestion. If "Let me review
