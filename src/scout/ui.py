@@ -333,6 +333,46 @@ def memory_user_id(code: str) -> str:
     return "code-" + hashlib.sha256(_clean(code).encode()).hexdigest()[:24]
 
 
+# Adzuna's countries (see SUPPORTED_COUNTRIES), named for people rather than as codes.
+COUNTRY_NAMES = {
+    "at": "Austria", "au": "Australia", "be": "Belgium", "br": "Brazil", "ca": "Canada",
+    "ch": "Switzerland", "de": "Germany", "es": "Spain", "fr": "France",
+    "gb": "United Kingdom", "in": "India", "it": "Italy", "mx": "Mexico",
+    "nl": "Netherlands", "nz": "New Zealand", "pl": "Poland", "sg": "Singapore",
+    "us": "United States", "za": "South Africa",
+}  # fmt: skip
+
+_PREFERENCE_LABELS = (("currency", "Currency"), ("country_code", "Country"),
+                      ("seniority", "Seniority"))  # fmt: skip
+
+
+def describe_preferences(prefs: dict) -> list[tuple[str, str]]:
+    """Saved preferences as (label, value) in a fixed order, for people to read."""
+    rows = []
+    for field, label in _PREFERENCE_LABELS:
+        value = str(prefs.get(field) or "").strip()
+        if not value:
+            continue
+        if field == "country_code":
+            value = COUNTRY_NAMES.get(value.lower(), value.upper())
+        elif field == "seniority":
+            value = value.capitalize()
+        else:
+            value = value.upper()
+        rows.append((label, value))
+    return rows
+
+
+def check_code(typed: str | None) -> tuple[str | None, str | None]:
+    """(store user id, problem) for the "Check my preferences" button. A blank box
+    is a problem too: without a code there is nothing to look up."""
+    if not _clean(typed):
+        return None, "Paste your memory code first."
+    if not is_memory_code(typed):
+        return None, BAD_CODE
+    return memory_user_id(typed), None
+
+
 def memory_choice(
     typed: str | None, remember: bool, session_code: str | None
 ) -> tuple[str, str | None, str | None]:

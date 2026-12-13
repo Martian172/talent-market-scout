@@ -8,6 +8,7 @@ Anonymous runs are never saved, since every visitor without an id would share th
 from __future__ import annotations
 
 from langgraph.runtime import Runtime
+from langgraph.store.base import BaseStore
 
 from scout.nodes.intake import DEFAULT_USER_ID, PREFERENCE_FIELDS
 from scout.state import ScoutState
@@ -17,6 +18,18 @@ PREFERENCES_KEY = "preferences"
 
 def namespace(user_id: str) -> tuple[str, str]:
     return ("users", user_id)
+
+
+def load_preferences(store: BaseStore, user_id: str) -> dict[str, str]:
+    """What is saved for this user id; {} when nothing is. The run and the web UI's
+    "Check my preferences" both read through here, so they always agree."""
+    item = store.get(namespace(user_id), PREFERENCES_KEY)
+    return dict(item.value) if item else {}
+
+
+def forget_preferences(store: BaseStore, user_id: str) -> None:
+    """Delete this user id's saved preferences; other ids are untouched."""
+    store.delete(namespace(user_id), PREFERENCES_KEY)
 
 
 def confirmed_preferences(state: ScoutState) -> dict[str, str]:
@@ -40,11 +53,10 @@ def save_memory(state: ScoutState, runtime: Runtime) -> dict:
     confirmed = confirmed_preferences(state)
     if not confirmed:
         return {}
-    space = namespace(state.get("user_id") or DEFAULT_USER_ID)
+    user_id = state["user_id"]  # Not anonymous, checked above.
     try:
-        saved = runtime.store.get(space, PREFERENCES_KEY)
-        merged = {**(dict(saved.value) if saved else {}), **confirmed}
-        runtime.store.put(space, PREFERENCES_KEY, merged)
+        merged = {**load_preferences(runtime.store, user_id), **confirmed}
+        runtime.store.put(namespace(user_id), PREFERENCES_KEY, merged)
     except Exception as exc:  # Memory is a bonus; the brief is already made.
         return {"errors": [f"save_memory: could not save preferences ({type(exc).__name__})."]}
     return {}

@@ -24,6 +24,7 @@ from langgraph.types import Command
 from scout.cli import open_shared_store, run_config
 from scout.config import MEMORY_PATH, MissingConfigError, load_env, validate_env
 from scout.graph import build_graph
+from scout.nodes.save_memory import forget_preferences, load_preferences
 from scout.render import to_markdown
 from scout.tools.adzuna import AdzunaClient
 from scout.ui import (
@@ -34,8 +35,10 @@ from scout.ui import (
     SENIORITY_CHOICES,
     STEPS,
     WORK_MODE_CHOICES,
+    check_code,
     clarify_resume,
     current_step,
+    describe_preferences,
     filtered_rows,
     form_request,
     freshness_buckets,
@@ -306,6 +309,8 @@ def show_request_form(graph, settings) -> None:
             st.markdown(
                 f'<div class="tms-example-note">{esc(example.shows)}</div>', unsafe_allow_html=True
             )
+        st.write("")
+        show_memory_card(graph)
     with left, st.form("request", border=True):
         st.markdown('<div class="tms-section">Your hiring request</div>', unsafe_allow_html=True)
         col1, col2 = st.columns(2)
@@ -318,25 +323,6 @@ def show_request_form(graph, settings) -> None:
             seniority = col1.selectbox("Seniority", SENIORITY_CHOICES, format_func=_or_any)
             work_mode = col2.selectbox("Work mode", WORK_MODE_CHOICES, format_func=_or_any)
             currency = col3.text_input("Currency", placeholder="USD", max_chars=3)
-            typed_code = st.text_input(
-                "Memory code",
-                value=st.session_state.get("memory_code", ""),
-                placeholder="Paste your code to reuse your preferences",
-            )
-            remember = st.checkbox(
-                "Remember my preferences",
-                value=bool(st.session_state.get("memory_code")),
-                help=(
-                    "Saves your currency, country and seniority under a private code. "
-                    "The code works like a password: anyone who has it gets those "
-                    "preferences, and nothing else. Searches are never saved."
-                    + (
-                        ""
-                        if getattr(graph, "lasting_memory", True)
-                        else " On this server they last only until it restarts."
-                    )
-                ),
-            )
         review = st.toggle("Let me review the search plan before it runs", value=True)
         submitted = st.form_submit_button(
             "Scout the market",
@@ -349,8 +335,9 @@ def show_request_form(graph, settings) -> None:
     if not submitted:
         return
     request, problem = form_request(role, location, seniority, work_mode, currency)
+    typed_code = st.session_state.get("memory_input", "")
     user_id, code, code_problem = memory_choice(
-        typed_code, remember, st.session_state.get("memory_code")
+        typed_code, st.session_state.get("remember", False), st.session_state.get("memory_code")
     )
     if problem or code_problem:
         st.error(problem or code_problem)
@@ -375,6 +362,98 @@ def show_request_form(graph, settings) -> None:
     }
     advance(graph, settings, first)
     st.rerun()
+
+
+def show_memory_card(graph) -> None:
+    """The memory code lives outside the request form, so "Check my preferences" can
+    answer at once without starting a search. The form reads these boxes on submit."""
+    code = st.session_state.get("memory_code")
+    if code and not st.session_state.get("memory_input"):
+        st.session_state.memory_input = code  # The code made or used earlier this session.
+    if "remember" not in st.session_state:
+        st.session_state.remember = bool(code)
+    with st.container(border=True):
+        st.markdown('<div class="tms-section">Your saved preferences</div>', unsafe_allow_html=True)
+        st.text_input(
+            "Memory code",
+            key="memory_input",
+            placeholder="scout-abcd-efgh",
+            on_change=lambda: st.session_state.pop("memory_check", None),
+        )
+        st.checkbox(
+            "Remember my preferences",
+            key="remember",
+            help=(
+                "Saves your currency, country and seniority under a private code. The code "
+                "works like a password: anyone who has it gets those preferences, and "
+                "nothing else. Searches are never saved."
+                + (
+                    ""
+                    if getattr(graph, "lasting_memory", True)
+                    else " On this server they last only until it restarts."
+                )
+            ),
+        )
+        st.button(
+            "Check my preferences",
+            on_click=check_saved,
+            args=(graph,),
+            icon=":material/manage_search:",
+        )
+        show_memory_check(graph)
+
+
+def check_saved(graph) -> None:
+    """Look up the typed code's preferences; no search, no API call."""
+    user_id, problem = check_code(st.session_state.get("memory_input"))
+    if problem:
+        st.session_state.memory_check = {"problem": problem}
+        return
+    try:
+        prefs = load_preferences(graph.store, user_id)
+    except Exception:  # A store failure must not break the page.
+        st.session_state.memory_check = {"problem": "Could not read saved preferences now."}
+        return
+    st.session_state.memory_check = {"user_id": user_id, "prefs": prefs}
+
+
+def forget_saved(graph, user_id: str) -> None:
+    try:
+        forget_preferences(graph.store, user_id)
+    except Exception:
+        st.session_state.memory_check = {"problem": "Could not forget them now; try again."}
+        return
+    st.session_state.memory_check = {"forgotten": True}
+
+
+def show_memory_check(graph) -> None:
+    result = st.session_state.get("memory_check")
+    if not result:
+        return
+    if result.get("problem"):
+        st.error(result["problem"])
+    elif result.get("forgotten"):
+        st.success("Forgotten. Runs with this code now start fresh.")
+    elif not result["prefs"]:
+        st.info(
+            "Nothing saved for this code yet. Run a search with Remember ticked and a "
+            "currency or seniority set."
+        )
+    else:
+        chips = " ".join(
+            f'<span class="tms-chip">{esc(label)} <b>{esc(value)}</b></span>'
+            for label, value in describe_preferences(result["prefs"])
+        )
+        st.markdown(chips, unsafe_allow_html=True)
+        st.caption("Filled in for you when you leave those boxes empty.")
+        with st.popover("Forget…", icon=":material/delete:"):
+            st.caption("This deletes the saved preferences for this code. It cannot be undone.")
+            st.button(
+                "Forget these preferences",
+                type="primary",
+                on_click=forget_saved,
+                args=(graph, result["user_id"]),
+            )
 
 
 def _or_any(choice: str) -> str:

@@ -17,11 +17,15 @@ from streamlit.testing.v1 import AppTest
 
 from scout import config as scout_config
 from scout import llm_calls
+from scout.cli import open_shared_store
 from scout.config import MEMORY_PATH
+from scout.nodes.save_memory import PREFERENCES_KEY, load_preferences, namespace
 from scout.schemas import FilteredPosting, MarketStats, Posting
 from scout.ui import (
+    check_code,
     clarify_resume,
     current_step,
+    describe_preferences,
     filtered_rows,
     form_request,
     freshness_buckets,
@@ -276,6 +280,23 @@ def test_memory_choice_covers_every_case() -> None:
     assert memory_choice(" ", remember=False, session_code=None) == ("anonymous", None, None)
 
 
+def test_describe_preferences_reads_well_in_a_fixed_order() -> None:
+    prefs = {"seniority": "senior", "country_code": "in", "currency": "usd"}
+    assert describe_preferences(prefs) == [
+        ("Currency", "USD"),
+        ("Country", "India"),
+        ("Seniority", "Senior"),
+    ]
+    assert describe_preferences({"country_code": "xx", "currency": ""}) == [("Country", "XX")]
+    assert describe_preferences({}) == []
+
+
+def test_check_code() -> None:
+    assert check_code(" SCOUT-7fk3-q9p2 ") == (memory_user_id("scout-7fk3-q9p2"), None)
+    assert check_code("ansh") == (None, "A memory code looks like scout-abcd-efgh.")
+    assert check_code("  ") == (None, "Paste your memory code first.")
+
+
 # --- The page, end to end -----------------------------------------------------------------
 
 
@@ -368,3 +389,40 @@ def test_remember_shows_a_code_and_saves_to_the_sqlite_file(page: AppTest) -> No
     assert at.session_state["memory_code"] == codes[0]
     # The app's store is the SQLite file, in this test's temporary folder.
     assert (Path.cwd() / MEMORY_PATH).is_file()
+
+
+def _check(at: AppTest, code: str) -> AppTest:
+    next(t for t in at.text_input if t.label == "Memory code").input(code)
+    _button(at, "Check my preferences").click()
+    return at.run()
+
+
+def test_check_and_forget_saved_preferences_without_a_search(page: AppTest) -> None:
+    code = "scout-7fk3-q9p2"
+    store = open_shared_store(Path(MEMORY_PATH))  # The same file the app opens.
+    store.put(
+        namespace(memory_user_id(code)),
+        PREFERENCES_KEY,
+        {"currency": "USD", "country_code": "in", "seniority": "senior"},
+    )
+    at = _check(page.run(), code)
+
+    assert not at.exception
+    shown = " ".join(m.value for m in at.markdown)
+    assert "Currency <b>USD</b>" in shown and "Country <b>India</b>" in shown
+    assert "Seniority <b>Senior</b>" in shown
+    assert load_preferences(store, memory_user_id(code))  # Checking changes nothing.
+
+    _button(at, "Forget these preferences").click()
+    at.run()
+    assert [s.value for s in at.success] == ["Forgotten. Runs with this code now start fresh."]
+    assert load_preferences(store, memory_user_id(code)) == {}
+    assert page.route.call_count == 0  # No search ran.
+
+    _check(at, code)
+    assert any(i.value.startswith("Nothing saved for this code yet") for i in at.info)
+
+
+def test_checking_something_that_is_not_a_code_says_so(page: AppTest) -> None:
+    at = _check(page.run(), "ansh")
+    assert [e.value for e in at.error] == ["A memory code looks like scout-abcd-efgh."]

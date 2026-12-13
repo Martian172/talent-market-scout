@@ -15,7 +15,12 @@ from scout import llm_calls
 from scout.cli import open_shared_store
 from scout.graph import build_graph
 from scout.nodes.intake import DEFAULT_USER_ID, _apply_preferences, filled_fields
-from scout.nodes.save_memory import PREFERENCES_KEY, namespace
+from scout.nodes.save_memory import (
+    PREFERENCES_KEY,
+    forget_preferences,
+    load_preferences,
+    namespace,
+)
 from scout.schemas import HiringRequest
 
 
@@ -138,3 +143,16 @@ def test_the_shared_store_survives_a_restart_and_other_threads(tmp_path: Path) -
 
     restarted = open_shared_store(path)
     assert saved(restarted, "code-abc") == {"currency": "USD"}
+
+
+def test_load_and_forget_touch_only_one_user() -> None:
+    store = InMemoryStore()
+    assert load_preferences(store, "code-a") == {}  # Nothing saved yet.
+    store.put(namespace("code-a"), PREFERENCES_KEY, {"currency": "USD"})
+    store.put(namespace("code-b"), PREFERENCES_KEY, {"currency": "GBP"})
+    assert load_preferences(store, "code-a") == {"currency": "USD"}
+
+    forget_preferences(store, "code-a")
+    assert load_preferences(store, "code-a") == {}
+    assert load_preferences(store, "code-b") == {"currency": "GBP"}  # Untouched.
+    forget_preferences(store, "code-a")  # Forgetting twice is harmless.

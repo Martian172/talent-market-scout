@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 import pytest
 from fakes import PATCHED, FakeLLM
@@ -275,8 +276,11 @@ def test_answers_from_accepts_lists_dicts_and_gaps() -> None:
 
 
 @pytest.fixture
-def cli_env(fake: FakeLLM, monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
+def cli_env(fake: FakeLLM, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeLLM:
     monkeypatch.setattr(cli, "load_env", lambda: None)  # Never read the real .env in tests.
+    # The CLI keeps its memory and caches under .cache in the working folder; run in a
+    # temporary one so tests never write to the developer's real saved preferences.
+    monkeypatch.chdir(tmp_path)
     for name in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GOOGLE_API_KEY"):
         monkeypatch.setenv(name, "test")
     return fake

@@ -128,10 +128,11 @@ tabs:
 The brief can be downloaded as JSON or Markdown. Each browser session can start 5 runs,
 to protect the API quotas. The theme is in `.streamlit/config.toml`.
 
-**Remembering preferences.** Under **More options**, tick **Remember my preferences**
-and the page gives you a private memory code, such as `scout-7fk3-q9p2`. Paste it next
-time and the currency, country and seniority you gave are filled in for you; the run
-notes say "Used your saved preference ...".
+**Remembering preferences.** In the **Your saved preferences** card, tick **Remember my
+preferences** and the page gives you a private memory code, such as `scout-7fk3-q9p2`.
+Paste it next time and the currency, country and seniority you gave are filled in for
+you; the run notes say "Used your saved preference ...". **Check my preferences** shows
+what is saved for a code without running a search, and **Forget…** deletes it.
 
 - **What is stored:** only those three preferences. Searches and briefs are never
   stored; they stay in your own browser session.
