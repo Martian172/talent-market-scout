@@ -393,7 +393,7 @@ def test_remember_shows_a_code_and_saves_to_the_sqlite_file(page: AppTest) -> No
 
 def _check(at: AppTest, code: str) -> AppTest:
     next(t for t in at.text_input if t.label == "Memory code").input(code)
-    _button(at, "Check my preferences").click()
+    _button(at, "Check").click()
     return at.run()
 
 
@@ -426,3 +426,23 @@ def test_check_and_forget_saved_preferences_without_a_search(page: AppTest) -> N
 def test_checking_something_that_is_not_a_code_says_so(page: AppTest) -> None:
     at = _check(page.run(), "ansh")
     assert [e.value for e in at.error] == ["A memory code looks like scout-abcd-efgh."]
+
+
+def test_get_a_code_fills_the_box_and_shows_the_code_to_copy(page: AppTest) -> None:
+    at = page.run()
+    _button(at, "Get a code").click()
+    at.run()
+
+    assert not at.exception
+    code = at.session_state["memory_input"]
+    assert is_memory_code(code) and at.session_state["memory_code"] == code
+    assert [c.value for c in at.code] == [code]  # Shown once, with a copy button.
+    assert next(c for c in at.checkbox if c.label == "Remember my preferences").value
+    assert page.route.call_count == 0  # Nothing searched, nothing stored yet.
+
+
+def test_the_examples_sit_under_the_form_and_fill_it_in(page: AppTest) -> None:
+    at = page.run()
+    _button(at, "Engineer · Texas").click()
+    at.run()
+    assert at.text_input[0].value == "Engineer" and at.text_input[1].value == "Texas"

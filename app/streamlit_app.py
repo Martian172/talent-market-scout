@@ -43,6 +43,7 @@ from scout.ui import (
     form_request,
     freshness_buckets,
     memory_choice,
+    new_memory_code,
     pending_pause,
     plan_resume,
     posting_rows,
@@ -143,7 +144,8 @@ CSS = """
 [data-testid="stMetricValue"] { font-family: Fraunces, Georgia, serif; font-weight: 500; }
 [data-testid="stSidebar"] { background: #efebe1; }
 [data-testid="stForm"] { background: #fffdf8; padding: 1.4rem 1.5rem; }
-.tms-example-note { color: #5d6b66; font-size: .82rem; margin: -.35rem 0 .7rem .2rem; }
+.tms-examples-head { font-weight: 600; font-size: .92rem; margin: 1.1rem 0 .35rem .1rem; }
+.tms-examples-head span { font-weight: 400; color: #5d6b66; font-size: .84rem; }
 [data-testid="stMain"] .stButton button { justify-content: flex-start; background: #fffdf8; }
 [data-testid="stMain"] .stButton button[kind="primary"] { background: #00836d; }
 </style>
@@ -295,21 +297,6 @@ def show_request_form(graph, settings) -> None:
     runs = st.session_state.get("runs", 0)
     left, right = st.columns([3, 2], gap="large")
     with right:
-        st.markdown('<div class="tms-section">Try an example</div>', unsafe_allow_html=True)
-        st.caption("Each one shows a different path through the agent.")
-        for example in EXAMPLES:
-            st.button(
-                example.label,
-                key=f"example-{example.label}",
-                on_click=fill_example,
-                args=(example,),
-                icon=":material/north_west:",
-                width="stretch",
-            )
-            st.markdown(
-                f'<div class="tms-example-note">{esc(example.shows)}</div>', unsafe_allow_html=True
-            )
-        st.write("")
         show_memory_card(graph)
     with left, st.form("request", border=True):
         st.markdown('<div class="tms-section">Your hiring request</div>', unsafe_allow_html=True)
@@ -330,6 +317,8 @@ def show_request_form(graph, settings) -> None:
             icon=":material/travel_explore:",
             disabled=runs >= MAX_RUNS_PER_SESSION,
         )
+    with left:
+        show_examples()
     if runs >= MAX_RUNS_PER_SESSION:
         st.warning(f"This session has used its {MAX_RUNS_PER_SESSION} runs (API quota).")
     if not submitted:
@@ -364,8 +353,29 @@ def show_request_form(graph, settings) -> None:
     st.rerun()
 
 
+def show_examples() -> None:
+    """A compact 2 x 2 grid under the form; each button fills the form in, and its
+    tooltip says which path through the agent it shows."""
+    st.markdown(
+        '<div class="tms-examples-head">Try an example <span>· hover one to see what it '
+        "shows</span></div>",
+        unsafe_allow_html=True,
+    )
+    columns = st.columns(2, gap="small")
+    for i, example in enumerate(EXAMPLES):
+        columns[i % 2].button(
+            example.label,
+            key=f"example-{example.label}",
+            on_click=fill_example,
+            args=(example,),
+            help=example.shows,
+            icon=":material/north_west:",
+            width="stretch",
+        )
+
+
 def show_memory_card(graph) -> None:
-    """The memory code lives outside the request form, so "Check my preferences" can
+    """The memory code lives outside the request form, so its Check button can
     answer at once without starting a search. The form reads these boxes on submit."""
     code = st.session_state.get("memory_code")
     if code and not st.session_state.get("memory_input"):
@@ -374,6 +384,12 @@ def show_memory_card(graph) -> None:
         st.session_state.remember = bool(code)
     with st.container(border=True):
         st.markdown('<div class="tms-section">Your saved preferences</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="tms-note"><b>Have a code?</b> Paste it below (Ctrl+V) and click '
+            "<b>Check</b>. <b>No code yet?</b> Click <b>Get a code</b>, then run a search "
+            "with a currency or seniority set: they are saved under it.</div>",
+            unsafe_allow_html=True,
+        )
         st.text_input(
             "Memory code",
             key="memory_input",
@@ -394,13 +410,35 @@ def show_memory_card(graph) -> None:
                 )
             ),
         )
-        st.button(
-            "Check my preferences",
+        check, new = st.columns(2, gap="small")
+        check.button(
+            "Check",
+            key="check-preferences",
+            help="Show what is saved for this code. No search runs.",
             on_click=check_saved,
             args=(graph,),
             icon=":material/manage_search:",
+            width="stretch",
+        )
+        new.button(
+            "Get a code",
+            key="new-code",
+            help="Make a new private code and use it for your next searches.",
+            on_click=make_code,
+            icon=":material/key:",
+            width="stretch",
         )
         show_memory_check(graph)
+
+
+def make_code() -> None:
+    """A new code goes straight into the box, with Remember ticked, so the next search
+    saves under it. Nothing is stored until a search finishes."""
+    code = new_memory_code()
+    st.session_state.memory_code = code
+    st.session_state.memory_input = code
+    st.session_state.remember = True
+    st.session_state.memory_check = {"new_code": code}
 
 
 def check_saved(graph) -> None:
@@ -432,6 +470,12 @@ def show_memory_check(graph) -> None:
         return
     if result.get("problem"):
         st.error(result["problem"])
+    elif result.get("new_code"):
+        st.code(result["new_code"], language=None)
+        st.caption(
+            "Your new code, already in the box. Copy it (button on the right) and keep it: "
+            "it is the only way to get your preferences back. Treat it like a password."
+        )
     elif result.get("forgotten"):
         st.success("Forgotten. Runs with this code now start fresh.")
     elif not result["prefs"]:
