@@ -892,7 +892,8 @@ def show_postings(brief, stats, postings, filtered) -> None:
         pd.DataFrame(analysed),
         hide_index=True,
         column_config={
-            "Posted": st.column_config.NumberColumn("Posted", format="%d days ago"),
+            # A plain number keeps the column sortable; "1 days ago" read badly.
+            "Posted": st.column_config.NumberColumn("Days since posted", format="%d"),
             "Link": st.column_config.LinkColumn("Link", display_text="Open"),
         },
     )
