@@ -1,5 +1,7 @@
 # Talent Market Scout Agent
 
+[![CI](https://github.com/Martian172/talent-market-scout/actions/workflows/ci.yml/badge.svg)](https://github.com/Martian172/talent-market-scout/actions/workflows/ci.yml)
+
 A LangGraph agent that turns a hiring request such as "Data Analyst, Bangalore" into an
 evidence-backed market brief built from live job postings: how much demand there is,
 what the role pays, which skills employers ask for, and how hard the role will be to
