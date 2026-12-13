@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from scout.schemas import HiringRequest, MarketStats, Posting
+from scout.schemas import FilteredPosting, HiringRequest, MarketStats, Posting
 
 # Each browser session may start this many runs: every run spends jobs-API calls and
 # free-tier LLM requests, and a public link can be clicked by anyone.
@@ -54,6 +54,22 @@ OUTLOOK_LOOK = {
     "Hard to fill": ("hard", "▼"),
 }
 CONFIDENCE_DOTS = {"High": "●●●", "Medium": "●●○", "Low": "●○○"}
+
+# Why a fetched posting was left out: the label for the table, and the phrase for the
+# one-line summary (singular, plural), in the order the checks run.
+FILTER_REASONS = {
+    "off_target_title": (
+        "Different job title",
+        ("posting", "postings"),
+        "with a different job title",
+    ),
+    "duplicate": ("Duplicate", ("duplicate", "duplicates"), ""),
+    "model_off_target": (
+        "Judged a different role",
+        ("posting", "postings"),
+        "the model judged a different role",
+    ),
+}
 
 
 def _blank_to_none(value: str | None) -> str | None:
@@ -243,3 +259,42 @@ def posting_rows(
         for p in (by_id[i] for i in dict.fromkeys(ids) if i in by_id)
     ]
     return sorted(rows, key=lambda row: row["Posted"])
+
+
+def removal_counts(filtered: Iterable[FilteredPosting]) -> dict[str, int]:
+    """How many postings each check left out, in check order, leaving out zeros."""
+    counts = {reason: 0 for reason in FILTER_REASONS}
+    for item in filtered:
+        counts[item.reason] = counts.get(item.reason, 0) + 1
+    return {reason: n for reason, n in counts.items() if n}
+
+
+def removal_line(fetched: int, analysed: int, counts: dict[str, int]) -> str:
+    """One sentence that explains the gap between postings fetched and analysed."""
+    head = f"{fetched} fetched, {analysed} analysed."
+    unexplained = fetched - analysed - sum(counts.values())
+    if not counts and unexplained <= 0:
+        return head + " Nothing was left out."
+    parts = []
+    for reason, n in counts.items():
+        _, (one, many), tail = FILTER_REASONS[reason]
+        parts.append(" ".join(part for part in (str(n), one if n == 1 else many, tail) if part))
+    if unexplained > 0:  # Only if the record is incomplete, e.g. an older run's brief.
+        parts.append(f"{unexplained} not itemised")
+    return f"{head} Left out: {', '.join(parts)}."
+
+
+def filtered_rows(filtered: Iterable[FilteredPosting]) -> list[dict[str, Any]]:
+    """One table row per posting left out, grouped by reason in check order."""
+    order = list(FILTER_REASONS)
+    items = sorted(filtered, key=lambda f: order.index(f.reason) if f.reason in order else 99)
+    return [
+        {
+            "Title": f.posting.title,
+            "Why left out": FILTER_REASONS.get(f.reason, (f.reason,))[0],
+            "Employer": f.posting.company or "Not given",
+            "Link": f.posting.url or None,
+            "Detail": f.detail,
+        }
+        for f in items
+    ]

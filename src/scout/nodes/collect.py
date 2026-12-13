@@ -2,7 +2,8 @@
 
 The tool gives the model a short summary and gives us the full postings as the
 message's artifact. collect reads only the newest tool results, filters by title,
-and hands the rest to the dedupe reducer on `postings`.
+and hands the rest to the dedupe reducer on `postings`. Every posting it does not keep
+goes to `filtered_out` with the reason, so no fetched posting goes unaccounted for.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ from rapidfuzz import fuzz
 
 from scout.config import TITLE_MATCH_THRESHOLD
 from scout.nodes.search_agent import last_tool_messages
-from scout.schemas import Posting
-from scout.state import ScoutState
+from scout.schemas import FilteredPosting, Posting
+from scout.state import ScoutState, first_copy
 
 # Each word of a title variant must appear in the posting title at least this closely,
 # so "analysts" matches "analyst" but "analytics" does not.
@@ -77,11 +78,31 @@ def _postings_in(artifact: object) -> list[Posting]:
     return postings
 
 
+def _off_target(posting: Posting, variants: list[str]) -> FilteredPosting:
+    return FilteredPosting(
+        posting=posting,
+        reason="off_target_title",
+        detail=f"Matches none of: {', '.join(variants)}.",
+    )
+
+
+def _duplicate(posting: Posting, original: Posting) -> FilteredPosting:
+    how = (
+        "The same posting, returned by more than one search."
+        if posting.id == original.id
+        else f'The same job as "{original.title}" at {original.company or "the same place"}, '
+        "listed twice."
+    )
+    return FilteredPosting(posting=posting, reason="duplicate", detail=how)
+
+
 def collect(state: ScoutState) -> dict:
     """Read the newest tool results: keep relevant postings, count calls, record errors."""
     plan = state["search_plan"]
     results = last_tool_messages(state.get("messages") or [])
     kept: list[Posting] = []
+    filtered: list[FilteredPosting] = []
+    known = list(state.get("postings") or [])  # Kept in earlier calls and rounds.
     fetched = 0
     errors: list[str] = []
     stopped = state.get("search_stopped", "")
@@ -93,11 +114,19 @@ def collect(state: ScoutState) -> dict:
             stopped = stopped or str(message.artifact["stop"])
         postings = _postings_in(message.artifact)
         fetched += len(postings)
-        kept += [p for p in postings if is_relevant(p.title, plan.title_variants)]
+        for posting in postings:
+            if not is_relevant(posting.title, plan.title_variants):
+                filtered.append(_off_target(posting, plan.title_variants))
+            elif (original := first_copy(known, posting)) is not None:
+                filtered.append(_duplicate(posting, original))
+            else:
+                kept.append(posting)
+                known.append(posting)
     return {
         "postings": kept,  # The dedupe reducer drops repeats across calls and rounds.
         "api_calls": state.get("api_calls", 0) + len(results),
         "fetched_count": state.get("fetched_count", 0) + fetched,
+        "filtered_out": filtered,
         "errors": errors,
         "search_stopped": stopped,
     }

@@ -16,10 +16,11 @@ from streamlit.testing.v1 import AppTest
 
 from scout import config as scout_config
 from scout import llm_calls
-from scout.schemas import MarketStats, Posting
+from scout.schemas import FilteredPosting, MarketStats, Posting
 from scout.ui import (
     clarify_resume,
     current_step,
+    filtered_rows,
     form_request,
     freshness_buckets,
     pending_pause,
@@ -27,6 +28,8 @@ from scout.ui import (
     posting_rows,
     progress_line,
     raw_request,
+    removal_counts,
+    removal_line,
     short_money,
 )
 
@@ -187,6 +190,39 @@ def test_posting_rows_are_newest_first_and_hide_estimated_pay() -> None:
     assert rows[1]["Link"] == "https://example.com/c"
 
 
+def _left_out(pid: str, reason: str) -> FilteredPosting:
+    posting = Posting(id=pid, title=f"Job {pid}", created=datetime(2026, 12, 1, tzinfo=UTC))
+    return FilteredPosting(posting=posting, reason=reason, detail=f"why {pid}")
+
+
+def test_the_gap_between_fetched_and_analysed_is_explained() -> None:
+    filtered = [
+        _left_out("a", "duplicate"),
+        _left_out("b", "off_target_title"),
+        _left_out("c", "off_target_title"),
+        _left_out("d", "model_off_target"),
+    ]
+    counts = removal_counts(filtered)
+    assert list(counts.items()) == [
+        ("off_target_title", 2),
+        ("duplicate", 1),
+        ("model_off_target", 1),
+    ]  # In the order the checks run.
+    assert removal_line(100, 96, counts) == (
+        "100 fetched, 96 analysed. Left out: 2 postings with a different job title, "
+        "1 duplicate, 1 posting the model judged a different role."
+    )
+    assert removal_line(50, 50, {}) == "50 fetched, 50 analysed. Nothing was left out."
+    # A gap the record does not cover is stated, never hidden.
+    assert removal_line(100, 91, {}) == "100 fetched, 91 analysed. Left out: 9 not itemised."
+
+
+def test_filtered_rows_group_by_reason_and_keep_the_detail() -> None:
+    rows = filtered_rows([_left_out("a", "duplicate"), _left_out("b", "off_target_title")])
+    assert [r["Why left out"] for r in rows] == ["Different job title", "Duplicate"]
+    assert rows[1]["Detail"] == "why a" and rows[1]["Employer"] == "Not given"
+
+
 # --- The page, end to end -----------------------------------------------------------------
 
 
@@ -250,6 +286,8 @@ def test_the_page_runs_engineer_texas_through_both_pauses(page: AppTest) -> None
     text = " ".join(m.value for m in at.markdown)
     assert "Hiring outlook" in text and "Software Engineer" in text
     assert {b.label for b in at.get("download_button")} == {"Download JSON", "Download Markdown"}
+    # The Postings tab explains the gap between fetched and analysed.
+    assert any(" fetched, " in m.value and " analysed." in m.value for m in at.markdown)
     assert page.route.call_count == 1
 
 

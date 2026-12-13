@@ -105,13 +105,28 @@ per pause. `--out` writes `brief.json`, `brief.md`, `questions.md` and `run.json
 streamlit run app/streamlit_app.py
 ```
 
-The page opens at http://localhost:8501. Fill in the role and location (seniority,
-work mode, currency and a user id are optional) and press **Run**. When the agent needs
-more detail it shows the clarifying questions; leave a box empty to accept the
-suggestion. If "Let me review the search plan" is ticked, it then shows the plan, which
-you can approve or edit. Progress is shown step by step, and the brief can be
-downloaded as JSON or Markdown. Each browser session can start 5 runs, to protect the
-API quotas.
+The page opens at http://localhost:8501. Fill in the role and location, or pick one of
+the example requests (seniority, work mode, currency and a user id are under **More
+options**), and press **Scout the market**. When the agent needs more detail it shows
+the clarifying questions; leave a box empty to accept the suggestion. If "Let me review
+the search plan" is on, it then shows the plan, which you can approve or edit. Progress
+is shown step by step.
+
+The brief opens with a summary, the hiring outlook and four headline numbers, then five
+tabs:
+
+- **Findings:** each finding with its confidence and the postings behind it.
+- **Market charts:** posting age, top employers, skills and the pay range, each
+  also available as a table.
+- **For the job ad:** the suggested title, salary band and lead skills.
+- **Postings:** the postings every number is built on, and a **Filtered out** list of
+  every fetched posting that was left out, with the reason: a different job title, a
+  duplicate, or judged a different role by the model. Fetched = analysed + filtered
+  out, so the gap between the two counts is explained posting by posting.
+- **Run notes:** questions asked, assumptions, errors and the steps taken.
+
+The brief can be downloaded as JSON or Markdown. Each browser session can start 5 runs,
+to protect the API quotas. The theme is in `.streamlit/config.toml`.
 
 ### Samples and smoke run
 

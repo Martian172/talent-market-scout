@@ -16,6 +16,7 @@ from scout.schemas import (
     QA,
     BatchAnalysis,
     ClarityAssessment,
+    FilteredPosting,
     HiringRequest,
     MarketBrief,
     MarketStats,
@@ -41,6 +42,16 @@ def posting_key(posting: Posting) -> tuple[str, str, str] | None:
     if not company and not location:
         return None
     return (_normalise(posting.title), company, location)
+
+
+def first_copy(existing: list[Posting], posting: Posting) -> Posting | None:
+    """The posting in `existing` that `posting` repeats, by id or by content key, or None
+    if it is new. The same test the dedupe reducer applies."""
+    key = posting_key(posting)
+    for other in existing:
+        if other.id == posting.id or (key is not None and posting_key(other) == key):
+            return other
+    return None
 
 
 def dedupe_postings(left: list[Posting] | None, right: list[Posting] | None) -> list[Posting]:
@@ -105,6 +116,10 @@ class ScoutState(TypedDict, total=False):
     # Raw postings the tool returned, before the relevance filter and dedupe; the run
     # notes report it next to the relevant count. Written by: collect.
     fetched_count: int
+    # Every fetched posting that is not analysed, with the reason: an off-target title
+    # or a duplicate (collect), or judged off-target by the batch model (aggregate).
+    # fetched_count == analysed postings + len(filtered_out). Read by: the web UI.
+    filtered_out: Annotated[list[FilteredPosting], operator.add]
     # API and LLM failures, appended by any node, shown in the run notes.
     errors: Annotated[list[str], operator.add]
     # Why fetching stopped for good: "" (it did not), "auth" (keys rejected), "config"

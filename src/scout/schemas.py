@@ -199,6 +199,18 @@ class Posting(BaseModel):
     source_query: str = Field(default="", description="The search title that found this posting.")
 
 
+FilterReason = Literal["off_target_title", "duplicate", "model_off_target"]
+
+
+class FilteredPosting(BaseModel):
+    """A fetched posting left out of the analysis, and why, so the gap between postings
+    fetched and postings analysed can be shown posting by posting."""
+
+    posting: Posting = Field(description="The posting as fetched.")
+    reason: FilterReason = Field(description="Which check left it out.")
+    detail: str = Field(default="", description="One line on why, for the reader.")
+
+
 # --- Step 4: analyse --------------------------------------------------------------------
 
 

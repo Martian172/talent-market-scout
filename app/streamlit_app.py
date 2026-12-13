@@ -35,6 +35,7 @@ from scout.ui import (
     WORK_MODE_CHOICES,
     clarify_resume,
     current_step,
+    filtered_rows,
     form_request,
     freshness_buckets,
     pending_pause,
@@ -42,6 +43,8 @@ from scout.ui import (
     posting_rows,
     progress_line,
     raw_request,
+    removal_counts,
+    removal_line,
     short_money,
 )
 
@@ -51,7 +54,16 @@ st.set_page_config(
 
 ACCENT = "#00836d"  # Validated against the card surface: contrast >= 3:1, chroma >= 0.1.
 INK, MUTED, RULE = "#1e2b27", "#5d6b66", "#e8e3d8"
-SESSION_KEYS = ("thread_id", "pause", "brief", "stats", "postings", "log", "review_plan")
+SESSION_KEYS = (
+    "thread_id",
+    "pause",
+    "brief",
+    "stats",
+    "postings",
+    "filtered",
+    "log",
+    "review_plan",
+)
 
 CSS = """
 <style>
@@ -199,6 +211,7 @@ def advance(graph, settings, value) -> None:
         st.session_state.postings = [
             p for p in snapshot.values.get("postings") or [] if p.id in keep
         ]
+        st.session_state.filtered = snapshot.values.get("filtered_out") or []
         status.update(label="Done", state="complete", expanded=False)
     # The brief is kept in the session; the finished thread is dropped from the
     # checkpointer so a long-running server does not keep every run in memory.
@@ -434,7 +447,7 @@ def show_brief(brief, stats, postings) -> None:
     with ad:
         show_recommendations(brief, stats)
     with table:
-        show_postings(stats, postings)
+        show_postings(brief, stats, postings, st.session_state.get("filtered") or [])
     with notes:
         show_run_notes(brief)
     downloads(brief)
@@ -668,17 +681,44 @@ def show_recommendations(brief, stats) -> None:
     )
 
 
-def show_postings(stats, postings) -> None:
-    rows = posting_rows(postings, stats.posting_ids if stats else [])
-    if not rows:
+def show_postings(brief, stats, postings, filtered) -> None:
+    notes = brief.run_notes
+    counts = removal_counts(filtered)
+    line = removal_line(notes.postings_fetched, notes.postings_analysed, counts)
+    st.markdown(f'<div class="tms-note">{esc(line)}</div>', unsafe_allow_html=True)
+    analysed = posting_rows(postings, stats.posting_ids if stats else [])
+    left_out = filtered_rows(filtered)
+    labels = [f"Analysed ({len(analysed)})", f"Filtered out ({len(left_out)})"]
+    view = st.segmented_control(
+        "Which postings", labels, default=labels[0], label_visibility="collapsed"
+    )
+    if view == labels[1]:
+        if not left_out:
+            st.info("Every posting fetched was analysed.")
+            return
+        st.caption(
+            "Fetched but not counted. Off-target titles and repeats would inflate demand "
+            "and skew pay and skills, so every number leaves them out."
+        )
+        st.dataframe(
+            pd.DataFrame(left_out),
+            hide_index=True,
+            column_config={
+                "Title": st.column_config.TextColumn("Title", width="large"),
+                "Link": st.column_config.LinkColumn("Link", display_text="Open", width="small"),
+                "Detail": st.column_config.TextColumn("Detail", width="large"),
+            },
+        )
+        return
+    if not analysed:
         st.info("No postings to list.")
         return
     st.caption(
-        f"The {len(rows)} postings every number is built on, newest first. Use the "
+        "Every number in the brief is built on these postings, newest first. Use the "
         "search icon on the table to filter."
     )
     st.dataframe(
-        pd.DataFrame(rows),
+        pd.DataFrame(analysed),
         hide_index=True,
         column_config={
             "Posted": st.column_config.NumberColumn("Posted", format="%d days ago"),
@@ -690,7 +730,13 @@ def show_postings(stats, postings) -> None:
 def show_run_notes(brief) -> None:
     notes = brief.run_notes
     cols = st.columns(3)
-    cols[0].metric("Postings fetched", notes.postings_fetched)
+    counts = removal_counts(st.session_state.get("filtered") or [])
+    cols[0].metric(
+        "Postings fetched",
+        notes.postings_fetched,
+        help=removal_line(notes.postings_fetched, notes.postings_analysed, counts)
+        + " See the Postings tab for the list.",
+    )
     cols[1].metric("Postings analysed", notes.postings_analysed)
     cols[2].metric("Search broadened", f"{notes.retries_used} of 2 times")
     if notes.questions_and_answers:

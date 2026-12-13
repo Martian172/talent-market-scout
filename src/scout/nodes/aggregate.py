@@ -17,7 +17,7 @@ from scout.analysis.demand import (
 from scout.analysis.salary import salary_stats
 from scout.analysis.skills import count_skills
 from scout.config import STALE_DAYS
-from scout.schemas import MarketStats, PostingAnalysis
+from scout.schemas import FilteredPosting, MarketStats, PostingAnalysis
 from scout.state import ScoutState
 from scout.tools.adzuna import currency_for
 
@@ -88,4 +88,12 @@ def aggregate(state: ScoutState) -> dict:
         remote_posting_ids=remote,
         remote_share=len(remote) / len(relevant) if relevant else 0.0,
     )
-    return {"stats": stats, "assumptions": notes}
+    filtered = [
+        FilteredPosting(
+            posting=p,
+            reason="model_off_target",
+            detail="The batch model read the posting and judged it a different role.",
+        )
+        for p in dropped
+    ]
+    return {"stats": stats, "assumptions": notes, "filtered_out": filtered}

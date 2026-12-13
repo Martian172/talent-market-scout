@@ -21,7 +21,7 @@ from scout.graph import build_graph, route_after_coverage, route_after_search
 from scout.nodes.broaden import broaden, wider_location, without_seniority
 from scout.nodes.collect import is_relevant
 from scout.schemas import HiringRequest, SearchPlan
-from scout.state import dedupe_postings
+from scout.state import dedupe_postings, first_copy
 from scout.tools.adzuna import AdzunaClient, normalise
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -173,6 +173,32 @@ def test_duplicates_across_title_variants_are_counted_once(
     assert result["fetched_count"] == 2 * len(bangalore["results"])
     assert len(result["postings"]) == unique_relevant(bangalore, ["data analyst"])
     assert len({p.id for p in result["postings"]}) == len(result["postings"])
+
+
+def test_every_fetched_posting_is_kept_or_listed_with_a_reason(
+    fake, script, api, bangalore, tmp_path
+) -> None:
+    """fetched = kept + filtered out, so the gap the run notes show can be explained
+    posting by posting. Both searches return the same page: one copy of each relevant
+    posting is kept, the second copy is a duplicate, off-target titles are listed too."""
+    api.get(url__regex=SEARCH).respond(200, json=bangalore)
+    script(calls("data analyst", "business data analyst"), STOP)
+    result, _, _ = run(tmp_path)
+
+    filtered = result["filtered_out"]
+    assert result["fetched_count"] == len(result["postings"]) + len(filtered)
+    reasons = {f.reason for f in filtered}
+    assert reasons <= {"off_target_title", "duplicate"}
+    duplicates = [f for f in filtered if f.reason == "duplicate"]
+    # At least the second copy of each kept posting; the recorded page also lists a few
+    # jobs twice under different ids. Every one must repeat a posting that was kept.
+    assert len(duplicates) >= len(result["postings"])
+    assert all(first_copy(result["postings"], f.posting) is not None for f in duplicates)
+    kept = {p.id for p in result["postings"]}
+    assert all(f.posting.id not in kept or f.reason == "duplicate" for f in filtered)
+    off_target = [f for f in filtered if f.reason == "off_target_title"]
+    assert all(not is_relevant(f.posting.title, ["data analyst"]) for f in off_target)
+    assert all(f.detail for f in filtered)
 
 
 def test_calls_beyond_the_budget_are_trimmed(fake, script, api, bangalore, tmp_path) -> None:

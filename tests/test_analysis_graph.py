@@ -216,6 +216,23 @@ def test_aggregate_logs_the_currency_conversion() -> None:
     assert any("INR" in a and "USD" in a for a in result["assumptions"])
 
 
+def test_a_posting_the_model_rejects_is_listed_as_filtered_out() -> None:
+    postings = recorded()
+    rejected = postings[0].id
+    batches = [
+        BatchAnalysis(
+            results=[
+                PostingAnalysis(posting_id=p.id, skills=[], relevant=p.id != rejected)
+                for p in postings
+            ]
+        )
+    ]
+    result = aggregate({**state_with(postings), "batch_results": batches})
+    assert [f.posting.id for f in result["filtered_out"]] == [rejected]
+    assert result["filtered_out"][0].reason == "model_off_target"
+    assert result["stats"].relevant_postings == len(postings) - 1
+
+
 # --- The CLI passes the concurrency limit -------------------------------------------------
 
 
