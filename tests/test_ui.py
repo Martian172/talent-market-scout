@@ -10,12 +10,14 @@ from types import SimpleNamespace
 
 import pytest
 import respx
+import streamlit as st
 from fakes import PATCHED, STOP, CountingIterator, FakeLLM, FakeToolModel, tool_call
 from langchain_core.messages import AIMessage
 from streamlit.testing.v1 import AppTest
 
 from scout import config as scout_config
 from scout import llm_calls
+from scout.config import MEMORY_PATH
 from scout.schemas import FilteredPosting, MarketStats, Posting
 from scout.ui import (
     clarify_resume,
@@ -23,6 +25,10 @@ from scout.ui import (
     filtered_rows,
     form_request,
     freshness_buckets,
+    is_memory_code,
+    memory_choice,
+    memory_user_id,
+    new_memory_code,
     pending_pause,
     plan_resume,
     posting_rows,
@@ -223,6 +229,53 @@ def test_filtered_rows_group_by_reason_and_keep_the_detail() -> None:
     assert rows[1]["Detail"] == "why a" and rows[1]["Employer"] == "Not given"
 
 
+# --- Memory codes ---------------------------------------------------------------------------
+
+
+def test_a_new_memory_code_has_the_shape_and_is_random() -> None:
+    codes = {new_memory_code() for _ in range(50)}
+    assert len(codes) == 50
+    assert all(is_memory_code(code) for code in codes)
+    assert not any(c in code[6:] for code in codes for c in "01lo")  # No look-alikes.
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("scout-7fk3-q9p2", True),
+        ("  SCOUT-7FK3-Q9P2 ", True),  # Case and spaces from copy-paste are fine.
+        ("scout-7fk3", False),
+        ("ansh", False),
+        ("scout-7fk3-q9p0", False),  # 0 is never in a code.
+        ("", False),
+    ],
+)
+def test_is_memory_code(text: str, ok: bool) -> None:
+    assert is_memory_code(text) is ok
+
+
+def test_the_store_key_is_a_stable_hash_that_hides_the_code() -> None:
+    key = memory_user_id("scout-7fk3-q9p2")
+    assert key == memory_user_id(" SCOUT-7fk3-q9p2")
+    assert key != memory_user_id("scout-7fk3-q9p3")
+    assert key.startswith("code-") and "7fk3" not in key
+
+
+def test_memory_choice_covers_every_case() -> None:
+    # A valid code: its hash, and it becomes the session's code.
+    user, code, problem = memory_choice("scout-7fk3-q9p2", remember=False, session_code=None)
+    assert (user, code, problem) == (memory_user_id("scout-7fk3-q9p2"), "scout-7fk3-q9p2", None)
+    # Something that is not a code: an error, never a silent anonymous run.
+    user, code, problem = memory_choice("ansh", remember=True, session_code=None)
+    assert code is None and problem == "A memory code looks like scout-abcd-efgh."
+    # Remember with no code: a new one, or this session's one.
+    user, code, _ = memory_choice("", remember=True, session_code=None)
+    assert is_memory_code(code) and user == memory_user_id(code)
+    assert memory_choice("", remember=True, session_code=code)[1] == code
+    # Neither: anonymous, which is never remembered.
+    assert memory_choice(" ", remember=False, session_code=None) == ("anonymous", None, None)
+
+
 # --- The page, end to end -----------------------------------------------------------------
 
 
@@ -232,6 +285,9 @@ def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     It runs in a temporary folder, so the client's relative .cache/adzuna is a fresh
     one: no real cached response can stand in for the mock, and nothing is written."""
     monkeypatch.chdir(tmp_path)
+    # The app caches one graph (and its stores) per process; clear it so each test gets
+    # a fresh one, with its memory file in this test's folder.
+    st.cache_resource.clear()
     fake = FakeLLM()
     for name in PATCHED:
         if name != "search_step":
@@ -295,3 +351,20 @@ def test_missing_keys_show_a_setup_message(page: AppTest, monkeypatch: pytest.Mo
     monkeypatch.delenv("ADZUNA_APP_ID")
     at = page.run()
     assert at.error and "ADZUNA_APP_ID" in at.error[0].value
+
+
+def test_remember_shows_a_code_and_saves_to_the_sqlite_file(page: AppTest) -> None:
+    at = page.run()
+    at.text_input[0].input("Data Analyst")
+    at.text_input[1].input("Austin")
+    next(c for c in at.checkbox if c.label == "Remember my preferences").check()
+    next(t for t in at.toggle if t.label.startswith("Let me review")).set_value(False)
+    _button(at, "Scout the market").click()
+    at.run()
+
+    assert not at.exception
+    codes = [c.value for c in at.code]
+    assert len(codes) == 1 and is_memory_code(codes[0])
+    assert at.session_state["memory_code"] == codes[0]
+    # The app's store is the SQLite file, in this test's temporary folder.
+    assert (Path.cwd() / MEMORY_PATH).is_file()

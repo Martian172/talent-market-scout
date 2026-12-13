@@ -128,6 +128,21 @@ tabs:
 The brief can be downloaded as JSON or Markdown. Each browser session can start 5 runs,
 to protect the API quotas. The theme is in `.streamlit/config.toml`.
 
+**Remembering preferences.** Under **More options**, tick **Remember my preferences**
+and the page gives you a private memory code, such as `scout-7fk3-q9p2`. Paste it next
+time and the currency, country and seniority you gave are filled in for you; the run
+notes say "Used your saved preference ...".
+
+- **What is stored:** only those three preferences. Searches and briefs are never
+  stored; they stay in your own browser session.
+- **The code is the only key**, so treat it like a password: anyone who has it gets
+  those preferences.
+- **The Store keeps only a hash of the code**, in the same SQLite file as the CLI
+  (`.cache/scout_memory.sqlite`), so preferences survive a server restart.
+- **Runs without a code are never remembered.**
+- **On Streamlit Community Cloud** the disk is reset when the app redeploys, so saved
+  preferences last until then.
+
 ### Samples and smoke run
 
 ```bash

@@ -2,6 +2,7 @@
 
 Only values the user gave are saved, never a field in defaulted_fields: a currency the
 agent defaulted from Bangalore must not become this user's currency for a Texas search.
+Anonymous runs are never saved, since every visitor without an id would share them.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ def confirmed_preferences(state: ScoutState) -> dict[str, str]:
 def save_memory(state: ScoutState, runtime: Runtime) -> dict:
     if runtime.store is None or state.get("brief") is None:
         return {}  # No store configured, or the run did not finish a brief.
+    if (state.get("user_id") or DEFAULT_USER_ID) == DEFAULT_USER_ID:
+        return {}  # Anonymous runs share one id, so they are never remembered.
     confirmed = confirmed_preferences(state)
     if not confirmed:
         return {}

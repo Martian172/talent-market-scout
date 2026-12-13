@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from pathlib import Path
 
@@ -11,8 +12,9 @@ from langgraph.store.memory import InMemoryStore
 from langgraph.store.sqlite import SqliteStore
 
 from scout import llm_calls
+from scout.cli import open_shared_store
 from scout.graph import build_graph
-from scout.nodes.intake import _apply_preferences, filled_fields
+from scout.nodes.intake import DEFAULT_USER_ID, _apply_preferences, filled_fields
 from scout.nodes.save_memory import PREFERENCES_KEY, namespace
 from scout.schemas import HiringRequest
 
@@ -103,3 +105,36 @@ def test_filled_fields_counts_the_users_own_location_as_theirs() -> None:
     before = HiringRequest(role="Data Analyst", location="Bangalore")
     after = before.model_copy(update={"country_code": "in", "currency": "INR"})
     assert filled_fields(before, after) == ["currency"]
+
+
+# --- The web UI's store and anonymous runs --------------------------------------------------
+
+
+def test_an_anonymous_run_is_never_remembered(fake: FakeLLM) -> None:
+    """Every visitor without a memory code shares the anonymous id, so it must neither
+    save nor read: otherwise one visitor would get another's currency."""
+    store = InMemoryStore()
+    in_usd = HiringRequest(role="Data Analyst", location="Bangalore", currency="USD")
+    run(store, "Data Analyst, Bangalore, pay in USD", DEFAULT_USER_ID, in_usd)
+    assert saved(store, DEFAULT_USER_ID) == {}
+
+    store.put(namespace(DEFAULT_USER_ID), PREFERENCES_KEY, {"currency": "EUR"})
+    second = run(store, "Data Analyst, Bangalore", DEFAULT_USER_ID)
+    assert second["request"].currency == "INR"  # The local default, not "EUR".
+    assert not any("saved preference" in a for a in second["assumptions"])
+
+
+def test_the_shared_store_survives_a_restart_and_other_threads(tmp_path: Path) -> None:
+    """The web UI keeps one store open for the server's life and Streamlit calls it
+    from different threads; a new store on the same file is a restarted server."""
+    path = tmp_path / "nested" / "memory.sqlite"
+    first = open_shared_store(path)
+    worker = threading.Thread(
+        target=first.put, args=(namespace("code-abc"), PREFERENCES_KEY, {"currency": "USD"})
+    )
+    worker.start()
+    worker.join()
+    assert saved(first, "code-abc") == {"currency": "USD"}
+
+    restarted = open_shared_store(path)
+    assert saved(restarted, "code-abc") == {"currency": "USD"}

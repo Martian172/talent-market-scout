@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 import uuid
 from collections.abc import Callable
@@ -349,6 +350,20 @@ def open_store(path: Path, stack: ExitStack) -> SqliteStore:
     """A SQLite-backed Store, so preferences survive between separate CLI runs."""
     path.parent.mkdir(parents=True, exist_ok=True)
     store = stack.enter_context(SqliteStore.from_conn_string(str(path)))
+    store.setup()  # Creates the tables on first use; a no-op afterwards.
+    return store
+
+
+def open_shared_store(path: Path) -> SqliteStore:
+    """A SQLite Store that stays open for a long-lived server, such as the web UI.
+
+    Unlike open_store, nothing closes it: it lives as long as the process. It is safe
+    across the server's threads because the connection is not tied to one thread
+    (check_same_thread=False) and SqliteStore takes its own lock around every call.
+    The settings match SqliteStore.from_conn_string."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+    store = SqliteStore(conn)
     store.setup()  # Creates the tables on first use; a no-op afterwards.
     return store
 

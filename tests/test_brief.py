@@ -191,6 +191,9 @@ def test_a_rare_role_after_broadening_is_hard_to_fill() -> None:
     rare = market(14, employers=10)
     assert outlook(rare, retries_used=1).label == "Hard to fill"
     assert outlook(rare, retries_used=0).label == "Favourable"  # Not broadened: no signal.
+    # The reason reads naturally for one retry and for two.
+    assert any("broadening the search once," in s for s in outlook(rare, retries_used=1).signals)
+    assert any("broadening the search 2 times," in s for s in outlook(rare, retries_used=2).signals)
 
 
 def test_a_rare_role_found_by_the_relevance_check_is_hard_to_fill() -> None:

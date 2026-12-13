@@ -8,12 +8,16 @@ node's progress line, and shaping the finished run's numbers for the page.
 
 from __future__ import annotations
 
+import hashlib
+import re
+import secrets
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
+from scout.nodes.intake import DEFAULT_USER_ID
 from scout.schemas import FilteredPosting, HiringRequest, MarketStats, Posting
 
 # Each browser session may start this many runs: every run spends jobs-API calls and
@@ -298,3 +302,48 @@ def filtered_rows(filtered: Iterable[FilteredPosting]) -> list[dict[str, Any]]:
         }
         for f in items
     ]
+
+
+# --- Memory codes -------------------------------------------------------------------------
+# A typed user id is a label anyone can type, so the web UI keys saved preferences by a
+# random code instead. The code works like a password: whoever has it gets the
+# preferences (currency, country, seniority; never searches). The Store only sees a hash.
+
+_CODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # No 0/o or 1/l: easy to copy by hand.
+_CODE = re.compile(r"^scout-[a-z2-9]{4}-[a-z2-9]{4}$")
+BAD_CODE = "A memory code looks like scout-abcd-efgh."
+
+
+def new_memory_code() -> str:
+    """A fresh code, e.g. scout-7fk3-q9p2: 8 characters from 32, about 10^12 codes."""
+    part = lambda: "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4))  # noqa: E731
+    return f"scout-{part()}-{part()}"
+
+
+def _clean(text: str | None) -> str:
+    return re.sub(r"\s+", "", text or "").casefold()
+
+
+def is_memory_code(text: str | None) -> bool:
+    return bool(_CODE.match(_clean(text)))
+
+
+def memory_user_id(code: str) -> str:
+    """The Store key for a code: a hash, so the database file holds no usable codes."""
+    return "code-" + hashlib.sha256(_clean(code).encode()).hexdigest()[:24]
+
+
+def memory_choice(
+    typed: str | None, remember: bool, session_code: str | None
+) -> tuple[str, str | None, str | None]:
+    """(user id for the run, code to keep and show, problem). With no code and
+    "remember" off, the run is anonymous, and anonymous runs are never remembered."""
+    if _clean(typed):
+        if not is_memory_code(typed):
+            return DEFAULT_USER_ID, None, BAD_CODE
+        code = _clean(typed)
+        return memory_user_id(code), code, None
+    if remember:
+        code = session_code if is_memory_code(session_code) else new_memory_code()
+        return memory_user_id(code), code, None
+    return DEFAULT_USER_ID, None, None

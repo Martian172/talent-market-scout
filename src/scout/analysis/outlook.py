@@ -66,7 +66,8 @@ def outlook(stats: MarketStats, *, retries_used: int, short_after_check: bool = 
         )
     if n < NICHE_MAX_POSTINGS and retries_used > 0:
         hard.append(
-            f"only {n} relevant postings even after {retries_used} broadened searches, a rare role"
+            f"only {n} relevant postings even after broadening the search "
+            f"{'once' if retries_used == 1 else f'{retries_used} times'}, a rare role"
         )
     elif n < NICHE_MAX_POSTINGS and short_after_check:
         hard.append(

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 import uuid
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -20,8 +21,8 @@ import streamlit as st
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 
-from scout.cli import run_config
-from scout.config import MissingConfigError, load_env, validate_env
+from scout.cli import open_shared_store, run_config
+from scout.config import MEMORY_PATH, MissingConfigError, load_env, validate_env
 from scout.graph import build_graph
 from scout.render import to_markdown
 from scout.tools.adzuna import AdzunaClient
@@ -38,6 +39,7 @@ from scout.ui import (
     filtered_rows,
     form_request,
     freshness_buckets,
+    memory_choice,
     pending_pause,
     plan_resume,
     posting_rows,
@@ -63,6 +65,7 @@ SESSION_KEYS = (
     "filtered",
     "log",
     "review_plan",
+    "show_code",  # memory_code is left alone: it is kept across runs.
 )
 
 CSS = """
@@ -151,9 +154,16 @@ def esc(text: object) -> str:
 
 @st.cache_resource
 def get_graph():
-    """One graph per server: its checkpointer holds paused runs between reruns, and the
-    in-memory Store keeps preferences for the life of the server process."""
-    return build_graph(store=InMemoryStore())
+    """One graph per server: its checkpointer holds paused runs between reruns. Saved
+    preferences go to the SQLite file the CLI uses, so they survive a restart; if the
+    disk cannot be written, they are kept in memory until the server stops."""
+    try:
+        store, lasting = open_shared_store(Path(MEMORY_PATH)), True
+    except Exception:  # A read-only disk must not stop the app; memory is a bonus.
+        store, lasting = InMemoryStore(), False
+    graph = build_graph(store=store)
+    graph.lasting_memory = lasting  # Read by the form's help text.
+    return graph
 
 
 def settings_or_stop():
@@ -308,8 +318,24 @@ def show_request_form(graph, settings) -> None:
             seniority = col1.selectbox("Seniority", SENIORITY_CHOICES, format_func=_or_any)
             work_mode = col2.selectbox("Work mode", WORK_MODE_CHOICES, format_func=_or_any)
             currency = col3.text_input("Currency", placeholder="USD", max_chars=3)
-            user_id = st.text_input(
-                "User id", help="Your saved preferences, such as currency, use this key."
+            typed_code = st.text_input(
+                "Memory code",
+                value=st.session_state.get("memory_code", ""),
+                placeholder="Paste your code to reuse your preferences",
+            )
+            remember = st.checkbox(
+                "Remember my preferences",
+                value=bool(st.session_state.get("memory_code")),
+                help=(
+                    "Saves your currency, country and seniority under a private code. "
+                    "The code works like a password: anyone who has it gets those "
+                    "preferences, and nothing else. Searches are never saved."
+                    + (
+                        ""
+                        if getattr(graph, "lasting_memory", True)
+                        else " On this server they last only until it restarts."
+                    )
+                ),
             )
         review = st.toggle("Let me review the search plan before it runs", value=True)
         submitted = st.form_submit_button(
@@ -323,11 +349,18 @@ def show_request_form(graph, settings) -> None:
     if not submitted:
         return
     request, problem = form_request(role, location, seniority, work_mode, currency)
-    if problem:
-        st.error(problem)
+    user_id, code, code_problem = memory_choice(
+        typed_code, remember, st.session_state.get("memory_code")
+    )
+    if problem or code_problem:
+        st.error(problem or code_problem)
         return
+    new_code = code is not None and code != st.session_state.get("memory_code")
     reset_run()
     st.session_state.runs = runs + 1
+    if code is not None:
+        st.session_state.memory_code = code  # Kept across runs; reset_run leaves it.
+    st.session_state.show_code = new_code and not typed_code.strip()
     st.session_state.thread_id = uuid.uuid4().hex
     st.session_state.review_plan = review
     st.session_state.client = AdzunaClient(
@@ -338,7 +371,7 @@ def show_request_form(graph, settings) -> None:
     first = {
         "raw_request": raw_request(role, location),
         "request": request,
-        "user_id": user_id.strip() or "anonymous",
+        "user_id": user_id,
     }
     advance(graph, settings, first)
     st.rerun()
@@ -434,6 +467,8 @@ def show_brief(brief, stats, postings) -> None:
         f'<div class="reason">{esc(brief.hiring_outlook.reason)}</div></div></div></div>',
         unsafe_allow_html=True,
     )
+    if st.session_state.get("show_code") and st.session_state.get("memory_code"):
+        memory_code_callout(st.session_state.memory_code)
     st.write("")
     metrics(brief, stats)
     st.write("")
@@ -451,6 +486,19 @@ def show_brief(brief, stats, postings) -> None:
     with notes:
         show_run_notes(brief)
     downloads(brief)
+
+
+def memory_code_callout(code: str) -> None:
+    """Show a newly made code once, with a copy button. Nothing else shows codes."""
+    with st.container(border=True):
+        st.markdown(
+            '<div class="tms-tile-label">Your memory code</div><div class="tms-note">Keep '
+            "it to reuse your currency, country and seniority next time: paste it under "
+            "More options. Anyone with the code gets those preferences, so treat it like a "
+            "password.</div>",
+            unsafe_allow_html=True,
+        )
+        st.code(code, language=None)
 
 
 def metrics(brief, stats) -> None:

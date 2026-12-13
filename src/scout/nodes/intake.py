@@ -119,7 +119,9 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
 
     request = split_remote(request)
     parsed = request  # What the user said, before any default or saved preference.
-    if runtime.store is not None:
+    # An anonymous run is never remembered: every visitor without a memory code shares
+    # that id, so reading it would hand one person another person's preferences.
+    if runtime.store is not None and user_id != DEFAULT_USER_ID:
         try:
             item = runtime.store.get(("users", user_id), "preferences")
         except Exception as exc:
