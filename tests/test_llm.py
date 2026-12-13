@@ -171,3 +171,15 @@ def test_model_ids_follow_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     assert llm.get_model("main", settings) == "google_genai:main-model"
     assert llm.get_model("batch", settings) == "google_genai:batch-model"
     assert llm.get_model("fallback", settings) == "groq:fallback-model"
+
+
+def test_clients_leave_retries_to_our_own_layer(
+    monkeypatch: pytest.MonkeyPatch, real_build
+) -> None:
+    """A spent daily quota must reach the Groq switch at once, not after the client has
+    waited out the server's "retry later" (about 30 s on Gemini) for nothing."""
+    seen: list[dict] = []
+    monkeypatch.setattr(llm, "init_chat_model", lambda model_id, **kw: seen.append(kw) or kw)
+    real_build("google_genai:any-model")
+    assert seen[0]["max_retries"] == 0
+    assert seen[0]["timeout"] == llm.LLM_TIMEOUT_S

@@ -1,15 +1,15 @@
 """Model factory: Gemini as the main model, Groq as the fallback, both on free tiers.
 
-Reliability comes in three layers, cheapest first:
-1. The provider client retries a rate limit (HTTP 429) or server error once, with backoff.
-2. The whole structured call runs once more; if the reply failed validation, the retry
-   is told what was wrong, so the model can fix it instead of repeating it.
-3. The Groq model takes over if Gemini still fails. After a daily-quota error Gemini is
+Reliability comes in two layers, cheapest first:
+1. The whole structured call runs once more after a network or server error (with
+   backoff), or after a reply that failed validation; that retry is told what was
+   wrong, so the model can fix it instead of repeating it.
+2. The Groq model takes over if Gemini still fails. After a daily-quota error Gemini is
    benched for a while, so later calls go straight to Groq instead of waiting on it.
 Every attempt also has a hard wall-clock deadline: a provider SDK can sit in its own
 retry loop (honouring a server's "retry later") well past the HTTP timeout, so a model
 that has not answered in time is treated as failed and, briefly, benched.
-The nodes add a fourth layer: if every model fails they fall back to simple rules and
+The nodes add a third layer: if every model fails they fall back to simple rules and
 record the error, so the run never crashes on an LLM failure.
 """
 
@@ -46,7 +46,10 @@ warnings.filterwarnings("ignore", message=r".*uses fixed sampling defaults.*", c
 logging.getLogger("langchain_google_genai").setLevel(logging.ERROR)
 
 LLM_TIMEOUT_S = 30  # A structured reply rarely takes over 15 s; 30 s catches a hung call.
-PROVIDER_MAX_RETRIES = 1  # One client-level retry on 429 and 5xx; then our own layers.
+# The provider clients do not retry on their own. On a 429 the Google client waits out the
+# server's "retry later" (about 30 s), only to fail again when the daily quota is spent;
+# our own layer retries other errors with backoff and sends a quota error straight to Groq.
+PROVIDER_MAX_RETRIES = 0
 STRUCTURED_ATTEMPTS = 2  # Whole-call attempts per model before switching to the fallback.
 QUOTA_BENCH_S = 600  # After a daily-quota error, skip that model for 10 minutes.
 CALL_DEADLINE_S = 45  # Hard cap per attempt, whatever the SDK does inside the call.

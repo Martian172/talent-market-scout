@@ -23,6 +23,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_live)
 
 
+# The real model factory, kept before the fixture below blocks it, for the one test that
+# checks how clients are configured (with init_chat_model itself patched).
+_REAL_BUILD = llm._build
+
+
+@pytest.fixture
+def real_build():
+    """The unblocked, uncached model factory."""
+    return _REAL_BUILD.__wrapped__
+
+
 def _blocked(*_args, **_kwargs):
     raise RuntimeError("tests must not build real models or API clients; patch them")
 
