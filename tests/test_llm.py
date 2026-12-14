@@ -159,9 +159,12 @@ def _settings(groq: str | None) -> Settings:
     )
 
 
-def test_fallback_only_when_groq_key_is_set() -> None:
-    assert llm.has_fallback(_settings("key")) is True
-    assert llm.has_fallback(_settings(None)) is False
+def test_groq_backups_only_when_groq_key_is_set() -> None:
+    with_groq = llm.backup_ids("main", _settings("key"))
+    assert "groq:fallback-model" in with_groq
+    without = llm.backup_ids("main", _settings(None))
+    assert without == ["google_genai:batch-model"]  # Only the other Gemini model.
+    assert not any(model_id.startswith("groq:") for model_id in without)
 
 
 def test_model_ids_follow_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,13 +202,38 @@ def test_the_backup_is_never_the_same_model(monkeypatch: pytest.MonkeyPatch) -> 
         llm_max_concurrency=2,
         max_api_calls_per_run=20,
     )
-    assert llm.backup_id("main", settings) == "google_genai:lite"
-    assert llm.backup_id("agent", settings) == "google_genai:lite"
-    assert llm.backup_id("batch", settings) == "groq:main"
+    spare = "groq:openai/gpt-oss-20b"  # Same speed, its own daily quota.
+    assert llm.backup_ids("main", settings) == [spare, "google_genai:lite"]
+    assert llm.backup_ids("agent", settings) == [spare, "google_genai:lite"]
+    assert llm.backup_ids("batch", settings) == ["groq:main", spare]
+    for role in ("main", "agent", "batch"):
+        ids = llm.backup_ids(role, settings)
+        assert llm._model_id(role, settings) not in ids
+        assert len(ids) == len(set(ids))
 
 
-def test_no_backup_when_its_key_is_missing() -> None:
+def test_no_groq_backup_when_its_key_is_missing() -> None:
     settings = _settings(None)  # Gemini main, Groq fallback, no Groq key.
-    assert llm.backup_id("main", settings) is None
-    # The batch model can still fall back to the main Gemini model.
-    assert llm.backup_id("batch", settings) == "google_genai:main-model"
+    assert llm.backup_ids("main", settings) == ["google_genai:batch-model"]
+    assert llm.backup_ids("batch", settings) == ["google_genai:main-model"]
+
+
+def test_groq_rate_limit_counts_as_spent_quota() -> None:
+    groq = RuntimeError(
+        "Error code: 429 - Rate limit reached for model `openai/gpt-oss-120b` on "
+        "requests per day (RPD): Limit 100, Used 100. code: rate_limit_exceeded"
+    )
+    assert llm.is_quota_error(groq)
+    assert not llm.is_quota_error(RuntimeError("503 Service Unavailable"))
+
+
+def test_the_chain_moves_past_every_spent_model(clear_bench) -> None:
+    """Groq 120b and the spare are both out of quota: the third model answers, and the
+    next call skips the two benched ones without trying them."""
+    spent = RuntimeError("429 rate_limit_exceeded")
+    first, second = FakeModel([spent]), FakeModel([spent])
+    third = FakeModel([{"value": 9}])
+    chain = llm.structured(first, Answer, second, more=[third])
+    assert chain.invoke("hi") == Answer(value=9)
+    chain.invoke("again")
+    assert (first.calls, second.calls, third.calls) == (1, 1, 2)

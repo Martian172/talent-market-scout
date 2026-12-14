@@ -57,8 +57,18 @@ CALL_DEADLINE_S = 25  # Hard cap per attempt, whatever the SDK does inside the c
 # After a call misses the deadline, skip that model for 10 minutes: a model that hung once
 # usually hangs again, and each hang costs a whole deadline.
 SLOW_BENCH_S = 600
-# Error text that means "no more requests today": retrying cannot help.
-_QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "exceeded your current quota", "quota exceeded")
+# Error text that means the model's quota is spent (Gemini's daily quota, Groq's
+# requests or tokens per day or minute): retrying the same model cannot help soon.
+_QUOTA_MARKERS = (
+    "RESOURCE_EXHAUSTED",
+    "exceeded your current quota",
+    "quota exceeded",
+    "rate_limit_exceeded",
+    "Rate limit reached",
+)
+# Each Groq model has its own small free daily quota (100 requests for gpt-oss-120b), so
+# a second Groq model is the first stand-in for the first: same speed, separate quota.
+SPARE_MODELS: tuple[str, ...] = ("groq:openai/gpt-oss-20b",)
 # Wait between those attempts: about 1 s, growing, with jitter so parallel calls spread out.
 RETRY_WAIT: dict[str, float] = {"initial": 1.0, "max": 10.0, "jitter": 1.0}
 
@@ -142,23 +152,26 @@ def _attempts(runnable: Runnable, messages: list[BaseMessage]) -> object:
     raise last
 
 
-def _guarded(main_model: object, main: Runnable, backup: Runnable | None, run) -> Runnable:
-    """Main model first (unless benched), then the backup. run(runnable, messages) makes
-    the actual attempts, so structured calls and tool calls share the same switching."""
+def _guarded(chain: Sequence[tuple[object, Runnable]], run) -> Runnable:
+    """Each (model, runnable) in order until one answers, skipping benched models; if
+    every model is benched, all are tried anyway. run(runnable, messages) makes the
+    attempts, so structured calls and tool calls share the same switching."""
 
     def invoke(value: object) -> object:
         messages = _as_messages(value)
-        if backup is None or not is_benched(main_model):
+        ready = [link for link in chain if not is_benched(link[0])] or list(chain)
+        last: Exception | None = None
+        for model, runnable in ready:
             try:
-                return run(main, messages)
+                return run(runnable, messages)
             except Exception as exc:
+                last = exc
                 if is_quota_error(exc):
-                    bench(main_model)
+                    bench(model)
                 elif isinstance(exc, CallDeadlineExceeded):
-                    bench(main_model, SLOW_BENCH_S)
-                if backup is None:
-                    raise
-        return run(backup, messages)
+                    bench(model, SLOW_BENCH_S)
+        assert last is not None
+        raise last
 
     return RunnableLambda(invoke)
 
@@ -193,15 +206,30 @@ def _has_key(model_id: str, settings: Settings) -> bool:
     return bool(settings.google_api_key)
 
 
-def backup_id(role: ModelRole, settings: Settings) -> str | None:
-    """The model that takes over for `role`: the fallback, or the main model when the
-    role already uses the fallback (the batch model is Flash-Lite too). Never the same
-    model again, and only one whose provider key is set."""
+def backup_ids(role: ModelRole, settings: Settings) -> list[str]:
+    """The models that take over for `role`, in order. A Groq primary is backed first by
+    the spare Groq model (a separate quota), then the fallback and the other configured
+    models. Never the primary again, each model once, only those whose key is set."""
     primary = _model_id(role, settings)
-    for candidate in (settings.fallback_model, settings.llm_model):
-        if candidate != primary and _has_key(candidate, settings):
-            return candidate
-    return None
+    spare = list(SPARE_MODELS) if primary.startswith("groq:") else []
+    candidates = [
+        *spare,
+        settings.fallback_model,
+        settings.llm_model,
+        settings.batch_model,
+        *SPARE_MODELS,
+    ]
+    chosen: list[str] = []
+    for candidate in candidates:
+        if candidate != primary and candidate not in chosen and _has_key(candidate, settings):
+            chosen.append(candidate)
+    return chosen
+
+
+def backup_id(role: ModelRole, settings: Settings) -> str | None:
+    """The first model that takes over for `role`, if any."""
+    ids = backup_ids(role, settings)
+    return ids[0] if ids else None
 
 
 def has_fallback(settings: Settings) -> bool:
@@ -213,33 +241,33 @@ def structured(
     model: BaseChatModel,
     schema: type[BaseModel],
     fallback: BaseChatModel | None = None,
+    *,
+    more: Sequence[BaseChatModel] = (),
 ) -> Runnable:
     """A runnable that returns a validated `schema` instance, never free text.
 
     A reply that fails Pydantic validation is retried with the error fed back, then
-    the fallback model gets the same treatment.
+    the fallback model, and any `more` after it, get the same treatment.
     """
-    main = model.with_structured_output(schema)
-    backup = fallback.with_structured_output(schema) if fallback is not None else None
-    return _guarded(model, main, backup, _attempts)
+    models = [model, *([fallback] if fallback is not None else []), *more]
+    return _guarded([(m, m.with_structured_output(schema)) for m in models], _attempts)
 
 
 def structured_for(
     schema: type[BaseModel], role: ModelRole = "main", settings: Settings | None = None
 ) -> Runnable:
-    """`structured()` wired to the configured models, with a different model as backup."""
+    """`structured()` wired to the configured models, with the backups in order."""
     settings = settings or validate_env()
-    backup = backup_id(role, settings)
-    return structured(get_model(role, settings), schema, _build(backup) if backup else None)
+    backups = [_build(model_id) for model_id in backup_ids(role, settings)]
+    first = backups[0] if backups else None
+    return structured(get_model(role, settings), schema, first, more=backups[1:])
 
 
 def tool_model(tools: Sequence[BaseTool], settings: Settings | None = None) -> Runnable:
     """The agent model with `tools` bound, so it can decide which calls to make.
 
-    If the main model fails or is benched, the backup model with the same tools takes over.
+    If the main model fails or is benched, the backups with the same tools take over.
     """
     settings = settings or validate_env()
-    model = get_model("agent", settings)
-    other = backup_id("agent", settings)
-    backup = _build(other).bind_tools(tools) if other else None
-    return _guarded(model, model.bind_tools(tools), backup, invoke_by_deadline)
+    models = [get_model("agent", settings), *map(_build, backup_ids("agent", settings))]
+    return _guarded([(m, m.bind_tools(tools)) for m in models], invoke_by_deadline)
