@@ -260,7 +260,9 @@ a checkpointer, because the LangGraph server brings its own.
 ## Deploy (Streamlit Community Cloud)
 
 The app runs at **[market-scout.streamlit.app](https://market-scout.streamlit.app/)**
-and redeploys on every push to `main`. To deploy your own copy:
+and redeploys on every push to `main`. The app notices when a push changes the agent
+code under `src/scout` and reloads it, so no manual reboot is needed. To deploy your
+own copy:
 
 1. Fork or push the repository to GitHub as a public repo.
 2. At [share.streamlit.io](https://share.streamlit.io), choose **Create app**, pick the

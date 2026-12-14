@@ -11,13 +11,48 @@ lives in scout.ui; this file only draws. The theme is in .streamlit/config.toml.
 
 from __future__ import annotations
 
+import hashlib
 import html
+import sys
 import uuid
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
+
+SCOUT_SRC = Path(__file__).resolve().parents[1] / "src" / "scout"
+
+
+def scout_fingerprint(root: Path = SCOUT_SRC) -> str:
+    """Changes whenever a file of the agent package changes (a pull updates mtimes)."""
+    digest = hashlib.sha1()
+    for path in sorted(root.rglob("*.py")):
+        digest.update(f"{path}:{path.stat().st_mtime_ns}".encode())
+    return digest.hexdigest()
+
+
+@st.cache_resource
+def loaded_code() -> dict:
+    """Which agent code this server process has imported, kept across reruns."""
+    return {}
+
+
+def reload_agent_code_if_changed() -> None:
+    """Streamlit Cloud pulls each push but keeps the server process, its imported
+    `scout` modules and the cached graph, so a change under src/scout would only take
+    effect after a manual reboot. When that code changes, forget the modules and the
+    cached resources: the imports below then load the new code and the graph is rebuilt.
+    Runs already in flight keep the code they started with."""
+    now = scout_fingerprint()
+    if loaded_code().get("fingerprint") not in (None, now):
+        for name in [n for n in sys.modules if n == "scout" or n.startswith("scout.")]:
+            del sys.modules[name]
+        st.cache_resource.clear()
+    loaded_code()["fingerprint"] = now
+
+
+reload_agent_code_if_changed()
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 

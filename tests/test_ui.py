@@ -446,3 +446,27 @@ def test_the_examples_sit_under_the_form_and_fill_it_in(page: AppTest) -> None:
     _button(at, "Engineer · Texas").click()
     at.run()
     assert at.text_input[0].value == "Engineer" and at.text_input[1].value == "Texas"
+
+
+def test_changed_agent_code_is_reloaded_without_a_reboot(page) -> None:
+    """Streamlit Cloud pulls a push into the running server. A changed file under
+    src/scout must make the app import fresh modules, not keep the old ones."""
+    import os
+    import sys
+
+    page.run()
+    original = {n: m for n, m in sys.modules.items() if n == "scout" or n.startswith("scout.")}
+    target = Path(__file__).resolve().parents[1] / "src" / "scout" / "render.py"
+    stat = target.stat()
+    try:
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        page.run()
+        assert sys.modules["scout.render"] is not original["scout.render"]
+        assert not page.exception
+    finally:
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        # Put the original modules back, so later tests keep their patches and fakes.
+        for name in [n for n in sys.modules if n == "scout" or n.startswith("scout.")]:
+            del sys.modules[name]
+        sys.modules.update(original)
+        st.cache_resource.clear()

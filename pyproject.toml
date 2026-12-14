@@ -51,3 +51,7 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The app checks for changed agent code before importing it (see reload_agent_code_if_changed).
+"app/streamlit_app.py" = ["E402"]
