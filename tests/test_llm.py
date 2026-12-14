@@ -183,3 +183,29 @@ def test_clients_leave_retries_to_our_own_layer(
     real_build("google_genai:any-model")
     assert seen[0]["max_retries"] == 0
     assert seen[0]["timeout"] == llm.LLM_TIMEOUT_S
+
+
+def test_the_backup_is_never_the_same_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Groq main, Flash-Lite fallback: the batch model is Flash-Lite too, so its backup
+    must be Groq, not a second try of the model that just failed."""
+    settings = Settings(
+        adzuna_app_id="a",
+        adzuna_app_key="b",
+        google_api_key="c",
+        groq_api_key="q",
+        llm_model="groq:main",
+        batch_model="google_genai:lite",
+        fallback_model="google_genai:lite",
+        llm_max_concurrency=2,
+        max_api_calls_per_run=20,
+    )
+    assert llm.backup_id("main", settings) == "google_genai:lite"
+    assert llm.backup_id("agent", settings) == "google_genai:lite"
+    assert llm.backup_id("batch", settings) == "groq:main"
+
+
+def test_no_backup_when_its_key_is_missing() -> None:
+    settings = _settings(None)  # Gemini main, Groq fallback, no Groq key.
+    assert llm.backup_id("main", settings) is None
+    # The batch model can still fall back to the main Gemini model.
+    assert llm.backup_id("batch", settings) == "google_genai:main-model"

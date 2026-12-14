@@ -14,10 +14,13 @@ from dotenv import load_dotenv
 REQUIRED_ENV_VARS: tuple[str, ...] = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GOOGLE_API_KEY")
 
 # Defaults for optional settings. Model ids use init_chat_model's "provider:model" form.
-DEFAULT_LLM_MODEL = "google_genai:gemini-3.8-flash"
+# Groq is the main model: it answers in 1-2 s, where Gemini 3.8 Flash on the free tier
+# often ran out of daily quota or hung for 30 s and more. Gemini Flash-Lite stays as the
+# batch model and as the fallback, so a Groq outage still finishes the run.
+DEFAULT_LLM_MODEL = "groq:openai/gpt-oss-120b"
 DEFAULT_BATCH_MODEL = "google_genai:gemini-3.5-flash-lite"
-DEFAULT_FALLBACK_MODEL = "groq:openai/gpt-oss-120b"
-DEFAULT_LLM_MAX_CONCURRENCY = 2  # Gemini free tier has low per-minute limits.
+DEFAULT_FALLBACK_MODEL = "google_genai:gemini-3.5-flash-lite"
+DEFAULT_LLM_MAX_CONCURRENCY = 2  # Free tiers have low per-minute limits.
 DEFAULT_MAX_API_CALLS_PER_RUN = 20  # Protects Adzuna's ~1,000 calls/month free quota.
 
 # --- Search and coverage ---------------------------------------------------------------
@@ -204,7 +207,11 @@ def validate_env(environ: Mapping[str, str] = os.environ) -> Settings:
         adzuna_app_key=environ["ADZUNA_APP_KEY"].strip(),
         google_api_key=environ["GOOGLE_API_KEY"].strip(),
         groq_api_key=_optional_str(environ, "GROQ_API_KEY"),
-        llm_model=_optional_str(environ, "LLM_MODEL") or DEFAULT_LLM_MODEL,
+        # Without a Groq key the main model is Gemini Flash-Lite, with no fallback.
+        llm_model=_optional_str(environ, "LLM_MODEL")
+        or (
+            DEFAULT_LLM_MODEL if _optional_str(environ, "GROQ_API_KEY") else DEFAULT_FALLBACK_MODEL
+        ),
         batch_model=_optional_str(environ, "BATCH_MODEL") or DEFAULT_BATCH_MODEL,
         fallback_model=_optional_str(environ, "FALLBACK_MODEL") or DEFAULT_FALLBACK_MODEL,
         llm_max_concurrency=_optional_int(

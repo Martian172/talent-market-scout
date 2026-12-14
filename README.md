@@ -107,7 +107,7 @@ Each line points to where it is done, so it can be checked in the code.
 | Deployed app | Done: [market-scout.streamlit.app](https://market-scout.streamlit.app/) | Streamlit Community Cloud |
 | Second pause: approve or edit the plan | Done (`review_plan`, a second `interrupt()`) | `src/scout/nodes/review_plan.py` |
 | Parallel batch analysis with `Send` | Done | `src/scout/graph.py` |
-| Retries and a fallback model | Done: a retry that is told what was wrong, then Groq, then a rule-only brief | `src/scout/llm.py` |
+| Retries and a fallback model | Done: a retry that is told what was wrong, then a different model (Groq ↔ Gemini), then a rule-only brief | `src/scout/llm.py` |
 | Long-term memory with a LangGraph Store | Done: `SqliteStore`, keyed by user id or a private memory code | `src/scout/nodes/intake.py`, `src/scout/nodes/save_memory.py` |
 
 **Deliverables**
@@ -121,7 +121,7 @@ Each line points to where it is done, so it can be checked in the code.
 
 ## Tech stack
 
-LangGraph 1.3 and LangChain 1.6 · Gemini (main) with Groq (fallback) · Adzuna job search
+LangGraph 1.3 and LangChain 1.6 · Groq `gpt-oss-120b` (main) with Gemini 3.5 Flash-Lite (batch analysis and fallback) · Adzuna job search
 API · Pydantic 2 · Streamlit and Altair · pytest, respx and ruff · GitHub Actions.
 
 ## Project layout
@@ -149,7 +149,7 @@ scripts/                    make samples, smoke run, record fixtures
 | Graph | `src/scout/graph.py` | Nodes, edges, the routing functions, and the `Send` fan-out |
 | Nodes | `src/scout/nodes/` | One file per node. `ask_user` and `review_plan` hold the two `interrupt()` calls |
 | Tool | `src/scout/tools/adzuna.py` | `search_jobs` (`@tool`) and the HTTP client: 10 s timeout, 3 tries with backoff, a per-run call cap, a disk cache, and keys redacted from errors |
-| LLM calls | `src/scout/llm_calls.py`, `src/scout/llm.py` | Small typed functions, each returning a Pydantic model via `with_structured_output`. Gemini is the main model and Groq the fallback |
+| LLM calls | `src/scout/llm_calls.py`, `src/scout/llm.py` | Small typed functions, each returning a Pydantic model via `with_structured_output`. Groq is the main model; Gemini Flash-Lite reads the posting batches and is the fallback |
 | Analysis | `src/scout/analysis/` | Pure Python: salary (periods, outliers, currency), skills, demand, confidence, outlook |
 | Brief | `src/scout/nodes/write_brief.py`, `src/scout/render.py` | Builds the `MarketBrief`, checks the LLM's wording, and renders Markdown |
 | Interfaces | `src/scout/cli.py`, `app/streamlit_app.py` | Terminal and web, both driving the same graph |
@@ -172,11 +172,11 @@ Then fill in `.env`:
 | Variable | Where to get it |
 | --- | --- |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Register at [developer.adzuna.com](https://developer.adzuna.com/) |
-| `GOOGLE_API_KEY` | [Google AI Studio](https://aistudio.google.com/apikey) (Gemini, free tier) |
-| `GROQ_API_KEY` (optional, recommended) | [console.groq.com](https://console.groq.com/keys): the fallback model |
+| `GROQ_API_KEY` (recommended) | [console.groq.com](https://console.groq.com/keys): the main model. Without it, Gemini Flash-Lite does everything, with no fallback |
+| `GOOGLE_API_KEY` | [Google AI Studio](https://aistudio.google.com/apikey): Gemini Flash-Lite for the batch analysis and the fallback |
 
 The other variables are optional. `LLM_MODEL`, `BATCH_MODEL` and `FALLBACK_MODEL`
-choose the models. `LLM_MAX_CONCURRENCY` (default 2) and `MAX_API_CALLS_PER_RUN`
+choose the models; leave them empty for the fast defaults above. `LLM_MAX_CONCURRENCY` (default 2) and `MAX_API_CALLS_PER_RUN`
 (default 20) protect the free quotas. A missing key stops the program at start-up
 with a message naming the variable.
 
@@ -338,7 +338,7 @@ valid brief.
 | Unsupported country ("Nurse, Lagos") | Asks first. If the country is still unsupported, makes no API call and explains the data gap |
 | Remote requests | Asks which country, adds "remote" to every search, and counts postings that mention remote work |
 | Duplicate or off-target postings | Dedupe by id and by title, company and place. Off-target titles are filtered, then the LLM judges relevance |
-| Malformed LLM output | One retry with the validation error fed back, then Groq, then a rule-only brief. A daily-quota error sends calls straight to Groq for 10 minutes |
+| Malformed LLM output | One retry with the validation error fed back, then the other model, then a rule-only brief. A quota error or a hung call benches that model for 10 minutes |
 
 ## Tests
 
@@ -352,10 +352,11 @@ ruff check . && ruff format --check .
 
 - **Adzuna:** the free tier allows about 1,000 calls a month. Each run makes at most 20
   (`MAX_API_CALLS_PER_RUN`), and repeated searches are served from `.cache/adzuna`.
-- **Gemini:** the free tier has low per-minute and per-day limits, so at most 2 calls
-  run at once. When the daily quota is used up, the first refused call sends the run
-  to Groq at once (the provider clients do not wait out "retry later" themselves), so a
-  run still takes about 20 seconds.
+- **Models:** Groq is the main model because it answers in 1-2 seconds; Gemini 3.8
+  Flash on the free tier often ran out of daily quota or hung for 30 seconds and more.
+  At most 2 calls run at once. A call has a 25-second hard deadline, a refused or hung
+  model is skipped for 10 minutes, and the provider clients do not wait out "retry
+  later" themselves, so a run takes about 25-30 seconds.
 - **The web app** limits each browser session to 5 runs.
 
 ## Known limitations

@@ -1,11 +1,11 @@
-"""Model factory: Gemini as the main model, Groq as the fallback, both on free tiers.
+"""Model factory: Groq as the main model, Gemini Flash-Lite as the fallback, both free.
 
 Reliability comes in two layers, cheapest first:
 1. The whole structured call runs once more after a network or server error (with
    backoff), or after a reply that failed validation; that retry is told what was
    wrong, so the model can fix it instead of repeating it.
-2. The Groq model takes over if Gemini still fails. After a daily-quota error Gemini is
-   benched for a while, so later calls go straight to Groq instead of waiting on it.
+2. A different model takes over if the first still fails. After a quota error or a
+   hang that model is benched for a while, so later calls skip it instead of waiting.
 Every attempt also has a hard wall-clock deadline: a provider SDK can sit in its own
 retry loop (honouring a server's "retry later") well past the HTTP timeout, so a model
 that has not answered in time is treated as failed and, briefly, benched.
@@ -39,21 +39,24 @@ from scout.config import Settings, validate_env
 ModelRole = Literal["main", "agent", "batch", "fallback"]
 
 # Newer Gemini models fix their own sampling and warn that temperature=0 is ignored. The
-# setting still matters for the Groq fallback, so keep it and silence only that warning.
+# setting still matters for Groq, so keep it and silence only that warning.
 warnings.filterwarnings("ignore", message=r".*uses fixed sampling defaults.*", category=UserWarning)
-# After a turn answered by the Groq fallback, Gemini's adapter logs a warning per message
+# After a turn answered by Groq, Gemini's adapter logs a warning per message
 # that it drops Groq's reasoning text. That is correct and harmless; keep real errors.
 logging.getLogger("langchain_google_genai").setLevel(logging.ERROR)
 
-LLM_TIMEOUT_S = 30  # A structured reply rarely takes over 15 s; 30 s catches a hung call.
+LLM_TIMEOUT_S = 20  # A structured reply rarely takes over 10 s; 20 s catches a hung call.
 # The provider clients do not retry on their own. On a 429 the Google client waits out the
 # server's "retry later" (about 30 s), only to fail again when the daily quota is spent;
-# our own layer retries other errors with backoff and sends a quota error straight to Groq.
+# our own layer retries other errors with backoff and sends a quota error straight to
+# the backup model.
 PROVIDER_MAX_RETRIES = 0
 STRUCTURED_ATTEMPTS = 2  # Whole-call attempts per model before switching to the fallback.
 QUOTA_BENCH_S = 600  # After a daily-quota error, skip that model for 10 minutes.
-CALL_DEADLINE_S = 45  # Hard cap per attempt, whatever the SDK does inside the call.
-SLOW_BENCH_S = 120  # After a call misses the deadline, skip that model for 2 minutes.
+CALL_DEADLINE_S = 25  # Hard cap per attempt, whatever the SDK does inside the call.
+# After a call misses the deadline, skip that model for 10 minutes: a model that hung once
+# usually hangs again, and each hang costs a whole deadline.
+SLOW_BENCH_S = 600
 # Error text that means "no more requests today": retrying cannot help.
 _QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "exceeded your current quota", "quota exceeded")
 # Wait between those attempts: about 1 s, growing, with jitter so parallel calls spread out.
@@ -184,9 +187,26 @@ def get_model(role: ModelRole = "main", settings: Settings | None = None) -> Bas
     return _build(_model_id(role, settings or validate_env()))
 
 
+def _has_key(model_id: str, settings: Settings) -> bool:
+    if model_id.startswith("groq:"):
+        return bool(settings.groq_api_key)
+    return bool(settings.google_api_key)
+
+
+def backup_id(role: ModelRole, settings: Settings) -> str | None:
+    """The model that takes over for `role`: the fallback, or the main model when the
+    role already uses the fallback (the batch model is Flash-Lite too). Never the same
+    model again, and only one whose provider key is set."""
+    primary = _model_id(role, settings)
+    for candidate in (settings.fallback_model, settings.llm_model):
+        if candidate != primary and _has_key(candidate, settings):
+            return candidate
+    return None
+
+
 def has_fallback(settings: Settings) -> bool:
-    """Groq is optional: without its key the main model just gets its retries."""
-    return bool(settings.groq_api_key)
+    """Whether the main model has another model to switch to."""
+    return backup_id("main", settings) is not None
 
 
 def structured(
@@ -207,19 +227,19 @@ def structured(
 def structured_for(
     schema: type[BaseModel], role: ModelRole = "main", settings: Settings | None = None
 ) -> Runnable:
-    """`structured()` wired to the configured models, with Groq as fallback when set."""
+    """`structured()` wired to the configured models, with a different model as backup."""
     settings = settings or validate_env()
-    fallback = get_model("fallback", settings) if has_fallback(settings) else None
-    return structured(get_model(role, settings), schema, fallback)
+    backup = backup_id(role, settings)
+    return structured(get_model(role, settings), schema, _build(backup) if backup else None)
 
 
 def tool_model(tools: Sequence[BaseTool], settings: Settings | None = None) -> Runnable:
     """The agent model with `tools` bound, so it can decide which calls to make.
 
-    Rate limits are retried inside each provider client; if Gemini still fails, the
-    Groq model with the same tools takes over.
+    If the main model fails or is benched, the backup model with the same tools takes over.
     """
     settings = settings or validate_env()
     model = get_model("agent", settings)
-    backup = get_model("fallback", settings).bind_tools(tools) if has_fallback(settings) else None
+    other = backup_id("agent", settings)
+    backup = _build(other).bind_tools(tools) if other else None
     return _guarded(model, model.bind_tools(tools), backup, invoke_by_deadline)

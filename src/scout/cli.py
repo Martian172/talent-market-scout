@@ -230,7 +230,7 @@ def trace(node: str, update: dict) -> None:
 
 
 def _model(reply: AIMessage) -> str:
-    """Which model answered, so a silent fallback to Groq is visible in the trace."""
+    """Which model answered, so a silent switch to the backup model is visible in the trace."""
     meta = reply.response_metadata or {}
     return str(meta.get("model_name") or meta.get("model") or "model")
 

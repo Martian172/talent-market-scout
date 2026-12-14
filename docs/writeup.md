@@ -51,10 +51,11 @@ Both interfaces read the pause's `kind` to know what to show.
   often Low.
 - **The number check has limits.** It cannot catch a wrong claim that contains no
   number.
-- **Free tiers.** Gemini's daily quota runs out quickly. The agent then uses Groq,
-  benching Gemini for 10 minutes. Every call has a 45-second hard deadline. Groq's
-  rate limits still slow back-to-back runs, and when the search model is limited the
-  agent falls back to searching each title itself.
+- **Free tiers.** Gemini 3.8 Flash ran out of daily quota quickly and sometimes hung
+  for 30 seconds or more, so Groq is now the main model and Gemini Flash-Lite the
+  fallback. A refused or hung model is benched for 10 minutes, and every call has a
+  25-second hard deadline. Free-tier rate limits can still slow back-to-back runs, and
+  when the search model is limited the agent falls back to searching each title itself.
 - **Live data varies.** The same request can give slightly different counts on
   different days.
 
