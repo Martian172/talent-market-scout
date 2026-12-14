@@ -161,19 +161,43 @@ def _guarded(chain: Sequence[tuple[object, Runnable]], run) -> Runnable:
         messages = _as_messages(value)
         ready = [link for link in chain if not is_benched(link[0])] or list(chain)
         last: Exception | None = None
+        tried: list[str] = []
         for model, runnable in ready:
             try:
                 return run(runnable, messages)
             except Exception as exc:
                 last = exc
+                tried.append(f"{_model_name(model)} ({type(exc).__name__})")
                 if is_quota_error(exc):
                     bench(model)
                 elif isinstance(exc, CallDeadlineExceeded):
                     bench(model, SLOW_BENCH_S)
         assert last is not None
+        if len(ready) > 1:
+            _note_tries(last, tried)
         raise last
 
     return RunnableLambda(invoke)
+
+
+def _model_name(model: object) -> str:
+    return str(getattr(model, "model_name", None) or getattr(model, "model", None) or "model")
+
+
+def _note_tries(exc: Exception, tried: list[str]) -> None:
+    """Record every model tried on the exception that is raised, so the run notes can
+    say which models failed and how, not just the type of the last error."""
+    try:
+        exc.add_note("tried " + ", ".join(tried))
+    except Exception:  # Some extension exception types do not accept notes.
+        pass
+
+
+def describe_error(exc: BaseException) -> str:
+    """The error's type, plus the models tried when a whole chain failed. Used in the
+    run notes, so a reader can tell a spent quota from an outage."""
+    notes = [n for n in getattr(exc, "__notes__", None) or [] if n.startswith("tried ")]
+    return f"{type(exc).__name__}; {notes[-1]}" if notes else type(exc).__name__
 
 
 def _model_id(role: ModelRole, settings: Settings) -> str:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from scout import llm_calls
+from scout.llm import describe_error
 from scout.schemas import ClarifyQuestion, ClarityAssessment, HiringRequest, QuestionField
 from scout.state import ScoutState
 from scout.tools.adzuna import SUPPORTED_COUNTRIES, US_STATES
@@ -164,7 +165,7 @@ def assess(state: ScoutState) -> dict:
         clarity = llm_calls.assess_clarity(request, [f.issue for f in findings])
     except Exception as exc:
         errors.append(
-            f"assess: the LLM clarity check failed ({type(exc).__name__}); used rule checks only."
+            f"assess: the LLM clarity check failed ({describe_error(exc)}); used rule checks only."
         )
         clarity = from_rules(findings)
     else:

@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from scout import llm_calls
 from scout.analysis.skills import keyword_skills
+from scout.llm import describe_error
 from scout.schemas import BatchAnalysis, PostingAnalysis
 
 
@@ -66,7 +67,7 @@ def analyse_batch(batch: BatchInput) -> dict:
             "batch_results": [keyword_fallback(items)],
             "errors": [
                 f"analyse_batch: batch {batch['batch_index']} of {batch['batch_count']} "
-                f"failed ({type(exc).__name__}); used keyword matching for its skills."
+                f"failed ({describe_error(exc)}); used keyword matching for its skills."
             ],
         }
     return {"batch_results": [answer]}

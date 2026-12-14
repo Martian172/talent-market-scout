@@ -7,6 +7,7 @@ import re
 from langgraph.runtime import Runtime
 
 from scout import llm_calls
+from scout.llm import describe_error
 from scout.schemas import HiringRequest
 from scout.state import ScoutState
 from scout.tools.adzuna import SUPPORTED_COUNTRIES, country_for_location, currency_for
@@ -113,7 +114,7 @@ def intake(state: ScoutState, runtime: Runtime) -> dict:
         except Exception as exc:
             request = rule_parse(raw)
             errors.append(
-                f"intake: the LLM could not parse the request ({type(exc).__name__}); "
+                f"intake: the LLM could not parse the request ({describe_error(exc)}); "
                 "split it on the first comma instead."
             )
 

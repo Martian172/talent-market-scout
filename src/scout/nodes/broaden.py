@@ -13,6 +13,7 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from scout import llm_calls
 from scout.config import BROADEN_MAX_DAYS_OLD
+from scout.llm import describe_error
 from scout.schemas import SearchPlan
 from scout.state import ScoutState
 from scout.tools.adzuna import US_STATES
@@ -113,7 +114,7 @@ def broaden(state: ScoutState) -> dict:
         except Exception as exc:
             extra = []
             errors.append(
-                f"broaden: the LLM could not suggest broader titles ({type(exc).__name__})."
+                f"broaden: the LLM could not suggest broader titles ({describe_error(exc)})."
             )
         titles = _unique(plan.title_variants + extra)[:MAX_TITLE_VARIANTS]
         added = titles[len(plan.title_variants) :]

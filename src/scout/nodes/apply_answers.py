@@ -11,6 +11,7 @@ import re
 
 from scout import llm_calls
 from scout.config import MAX_CLARIFY_ROUNDS
+from scout.llm import describe_error
 from scout.nodes.assess import _us_state_only
 from scout.nodes.intake import (
     PREFERENCE_FIELDS,
@@ -125,7 +126,7 @@ def apply_answers(state: ScoutState) -> dict:
         )
     except Exception as exc:
         errors.append(
-            f"apply_answers: the LLM could not apply the answers ({type(exc).__name__}); "
+            f"apply_answers: the LLM could not apply the answers ({describe_error(exc)}); "
             "applied them by rule, by each question's field."
         )
         new_request = apply_by_rule(request, questions, answers)

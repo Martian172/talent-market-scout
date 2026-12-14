@@ -237,3 +237,17 @@ def test_the_chain_moves_past_every_spent_model(clear_bench) -> None:
     assert chain.invoke("hi") == Answer(value=9)
     chain.invoke("again")
     assert (first.calls, second.calls, third.calls) == (1, 1, 2)
+
+
+def test_a_failed_chain_names_every_model_tried(clear_bench) -> None:
+    spent = RuntimeError("429 rate_limit_exceeded")
+    first, second = FakeModel([spent]), FakeModel([ConnectionError("down")])
+    with pytest.raises(ConnectionError) as caught:
+        llm.structured(first, Answer, second).invoke("hi")
+    text = llm.describe_error(caught.value)
+    assert text.startswith("ConnectionError; tried ")
+    assert "(RuntimeError)" in text and "(ConnectionError)" in text
+
+
+def test_a_single_model_error_is_just_its_type() -> None:
+    assert llm.describe_error(ValueError("x")) == "ValueError"

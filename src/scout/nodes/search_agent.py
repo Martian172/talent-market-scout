@@ -15,6 +15,7 @@ from langchain_core.runnables import RunnableConfig
 
 from scout import llm_calls, prompts
 from scout.config import DEFAULT_MAX_API_CALLS_PER_RUN
+from scout.llm import describe_error
 from scout.schemas import SearchPlan
 from scout.state import ScoutState
 from scout.tools.adzuna import SUPPORTED_COUNTRIES, search_jobs
@@ -149,9 +150,9 @@ def search_agent(state: ScoutState, config: RunnableConfig) -> dict:
         # been searched, stop with what was found rather than guess at more pages.
         fallback = _fallback_calls(plan, budget, searched_titles(messages), start=len(messages) + 1)
         if fallback is None:
-            return {"errors": [f"search_agent: the model failed ({type(exc).__name__})."]}
+            return {"errors": [f"search_agent: the model failed ({describe_error(exc)})."]}
         errors.append(
-            f"search_agent: the model failed ({type(exc).__name__}); searched the first "
+            f"search_agent: the model failed ({describe_error(exc)}); searched the first "
             "page of each title variant not yet searched instead."
         )
         return {"messages": [*new, fallback], "errors": errors}

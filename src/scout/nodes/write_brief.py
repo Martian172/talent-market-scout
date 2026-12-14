@@ -28,6 +28,7 @@ from scout.config import (
     LEAD_SKILLS_MAX,
     LEAD_SKILLS_MIN,
 )
+from scout.llm import describe_error
 from scout.schemas import (
     BriefDraft,
     Confidence,
@@ -561,7 +562,7 @@ def write_brief(state: ScoutState) -> dict:
             draft = llm_calls.write_brief(facts, feedback)
         except Exception as exc:
             errors.append(
-                f"write_brief: the LLM failed ({type(exc).__name__}); "
+                f"write_brief: the LLM failed ({describe_error(exc)}); "
                 "built the brief from rules instead."
             )
             break

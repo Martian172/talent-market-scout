@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from scout import llm_calls
+from scout.llm import describe_error
 from scout.state import ScoutState
 from scout.tools.adzuna import SUPPORTED_COUNTRIES
 
@@ -25,7 +26,7 @@ def plan(state: ScoutState) -> dict:
         return {
             "search_plan": search_plan,
             "errors": [
-                f"plan: the LLM could not draft a plan ({type(exc).__name__}); "
+                f"plan: the LLM could not draft a plan ({describe_error(exc)}); "
                 "searching the role and location as given."
             ],
         }
